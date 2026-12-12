@@ -1,0 +1,97 @@
+name: Gerar APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+
+      # 1) Versão sem vídeo: valida o código comum do app. Precisa passar.
+      - name: Compilar versão lite (sem vídeo)
+        id: lite
+        shell: bash
+        run: gradle :app:assembleLiteRelease --stacktrace 2>&1 | tee build-lite.log
+
+      # 2) Versão completa, com o vídeo do Preview/PGM. Se falhar, a lite ainda é publicada.
+      - name: Compilar versão completa (com vídeo)
+        id: video
+        continue-on-error: true
+        shell: bash
+        run: gradle :app:assembleVideoRelease --stacktrace 2>&1 | tee build-video.log
+
+      - name: Juntar os APKs
+        if: steps.lite.outcome == 'success'
+        shell: bash
+        run: |
+          mkdir -p out
+          cp app/build/outputs/apk/lite/release/*.apk out/TF-vMix-Cut-lite.apk
+          if ls app/build/outputs/apk/video/release/*.apk >/dev/null 2>&1; then
+            cp app/build/outputs/apk/video/release/*.apk out/TF-vMix-Cut.apk
+          fi
+          ls -la out
+
+      - name: Guardar APKs (artefato)
+        if: steps.lite.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: TF-vMix-Cut-apk
+          path: out/*.apk
+
+      - name: Publicar em Releases (para baixar pelo celular)
+        if: steps.lite.outcome == 'success'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: TF vMix Cut - build ${{ github.run_number }}
+          body: |
+            **TF-vMix-Cut.apk** = versão completa (com vídeo do Preview e do PGM).
+            **TF-vMix-Cut-lite.apk** = versão sem vídeo (plano B).
+            Se só a lite aparecer aqui, a versão completa não compilou neste build: veja a issue aberta.
+          files: |
+            out/TF-vMix-Cut.apk
+            out/TF-vMix-Cut-lite.apk
+
+      - name: Registrar erro em issue (para correção)
+        if: failure() || steps.video.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          touch build-lite.log build-video.log
+          {
+            echo "Build ${{ github.run_number }} (commit ${{ github.sha }})."
+            echo
+            echo "- Versão lite: ${{ steps.lite.outcome }}"
+            echo "- Versão com vídeo: ${{ steps.video.outcome }}"
+            echo
+            for f in build-lite.log build-video.log; do
+              echo "### Erros em $f"
+              echo '```'
+              grep -nE "^e: |error:|What went wrong|Could not|Unresolved|FAILED|Execution failed|Caused by" "$f" | cut -c1-300 | head -40
+              echo '```'
+              echo
+              echo "### Final de $f"
+              echo '```'
+              tail -40 "$f" | cut -c1-300
+              echo '```'
+              echo
+            done
+          } > issue.md
+          gh issue create --title "Falha no build ${{ github.run_number }}" --body-file issue.md
