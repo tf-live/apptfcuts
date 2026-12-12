@@ -1,3 +1,4 @@
+import java.util.Base64
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -11,7 +12,7 @@ plugins {
 val keystoreFile = file("tfvmixcut-debug.keystore")
 val keystoreText = file("tfvmixcut-debug.keystore.b64")
 if (!keystoreFile.exists() && keystoreText.exists()) {
-    keystoreFile.writeBytes(java.util.Base64.getMimeDecoder().decode(keystoreText.readText()))
+    keystoreFile.writeBytes(Base64.getMimeDecoder().decode(keystoreText.readText()))
 }
 
 android {
@@ -44,13 +45,13 @@ android {
     }
 
     // video = com monitor de Preview/PGM (SRT).  lite = sem vídeo, só controle (plano B se o vídeo não compilar).
-    flavorDimensions += "video"
+    flavorDimensions += "version"
     productFlavors {
         create("video") {
-            dimension = "video"
+            dimension = "version"
         }
         create("lite") {
-            dimension = "video"
+            dimension = "version"
             applicationIdSuffix = ".lite"
             versionNameSuffix = "-lite"
         }
