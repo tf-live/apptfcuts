@@ -23,8 +23,8 @@ android {
         applicationId = "br.com.tfeventos.vmixcut"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "2.0"
     }
 
     signingConfigs {
@@ -44,8 +44,12 @@ android {
         }
     }
 
-    // video = com monitor de Preview/PGM (SRT).  lite = sem vídeo, só controle (plano B se o vídeo não compilar).
-    flavorDimensions += "version"
+    // Duas escolhas combinadas (cada combinação vira uma versão do app):
+    //   version: video = com monitor de Preview/PGM | lite = sem vídeo, só controle (plano B)
+    //   omt:     omtOn = com o decodificador OMT (biblioteca nativa) | omtOff = sem ele
+    // O que o GitHub Actions monta: liteOmtOff (obrigatória), videoOmtOn (SRT + OMT) e, se esta falhar, videoOmtOff (só SRT).
+    // (liteOmtOn existe no Gradle por causa da combinação, mas nunca é montada.)
+    flavorDimensions += listOf("version", "omt")
     productFlavors {
         create("video") {
             dimension = "version"
@@ -54,6 +58,12 @@ android {
             dimension = "version"
             applicationIdSuffix = ".lite"
             versionNameSuffix = "-lite"
+        }
+        create("omtOn") {
+            dimension = "omt"
+        }
+        create("omtOff") {
+            dimension = "omt"
         }
     }
 

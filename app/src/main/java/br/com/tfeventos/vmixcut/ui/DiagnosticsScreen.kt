@@ -35,6 +35,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import br.com.tfeventos.vmixcut.core.ConnState
+import br.com.tfeventos.vmixcut.video.OmtStatsRegistry
+import br.com.tfeventos.vmixcut.video.OmtSupport
+import br.com.tfeventos.vmixcut.video.VideoMode
+import br.com.tfeventos.vmixcut.video.VideoSupport
 import kotlinx.coroutines.delay
 
 /**
@@ -50,12 +54,16 @@ fun DiagnosticsScreen(vm: MainViewModel) {
     val context = LocalContext.current
 
     var lines by remember { mutableStateOf(vm.diag.snapshot()) }
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val omt by vm.omt.collectAsStateWithLifecycle()
     var stats by remember { mutableStateOf(vm.client.statsLine()) }
     var note by remember { mutableStateOf("") }
+    var videoLines by remember { mutableStateOf(OmtStatsRegistry.lines()) }
     LaunchedEffect(Unit) {
         while (true) {
             lines = vm.diag.snapshot()
             stats = vm.client.statsLine()
+            videoLines = OmtStatsRegistry.lines()
             delay(700)
         }
     }
@@ -80,15 +88,43 @@ fun DiagnosticsScreen(vm: MainViewModel) {
         "não recebido"
     }
 
+    val videoText = buildString {
+        append("Vídeo: ")
+        append(
+            when {
+                !VideoSupport.AVAILABLE -> "esta versão (lite) não tem vídeo"
+                !settings.videoEnabled -> "desligado nos Ajustes"
+                VideoSupport.omtAvailable() && settings.videoMode == VideoMode.OMT -> "OMT, qualidade ${br.com.tfeventos.vmixcut.video.OmtModes.name(settings.omtQuality)}"
+                else -> "SRT"
+            },
+        )
+        append(" | ").append(OmtSupport.describe())
+        if (VideoSupport.omtAvailable() && settings.videoMode == VideoMode.OMT) {
+            append("\nBusca OMT: ").append(if (omt.active) "ligada" else "desligada")
+            append(", varreduras=").append(omt.scans)
+            append(", PGM=").append(omt.pick.pgm?.label ?: "-")
+            append(", PRV=").append(omt.pick.prv?.label ?: "-")
+            if (settings.omtSwap) append(" (trocados nos Ajustes)")
+            if (settings.omtPgmPort > 0 || settings.omtPrvPort > 0) {
+                append(", portas digitadas: PGM=").append(settings.omtPgmPort).append(" PRV=").append(settings.omtPrvPort)
+            }
+            if (omt.sources.isNotEmpty()) {
+                append("\nAchadas: ").append(omt.sources.joinToString("; ") { it.label })
+            }
+        }
+        for (l in videoLines) append("\n").append(l)
+    }
+
     fun report(): String {
         val sb = StringBuilder()
-        sb.append("TF vMix Cut 1.1 - diagnóstico\n")
+        sb.append("TF vMix Cut 2.0 - diagnóstico\n")
         sb.append("Aparelho: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
             .append(" / Android ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n")
         sb.append("Conexão: ").append(connText).append('\n')
         sb.append("Lista de inputs: ").append(listText).append('\n')
         sb.append("Tally: ").append(tallyText).append('\n')
-        sb.append(stats).append("\n\n--- registro ---\n")
+        sb.append(stats).append('\n')
+        sb.append(videoText).append("\n\n--- registro ---\n")
         sb.append(lines.joinToString("\n"))
         val text = sb.toString()
         return if (text.length > 150_000) text.substring(text.length - 150_000) else text
@@ -167,6 +203,7 @@ fun DiagnosticsScreen(vm: MainViewModel) {
         if (note.isNotBlank()) Text(note, color = TfColors.Overlay, fontSize = 12.sp)
 
         Text(stats, color = TfColors.TextDim, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+        Text(videoText, color = TfColors.TextDim, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
 
         Box(
             Modifier

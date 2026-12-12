@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import br.com.tfeventos.vmixcut.core.ConnState
 import br.com.tfeventos.vmixcut.core.DiagLog
 import br.com.tfeventos.vmixcut.core.DiscoveredVmix
+import br.com.tfeventos.vmixcut.core.OmtFinder
 import br.com.tfeventos.vmixcut.core.VmixClient
 import br.com.tfeventos.vmixcut.core.VmixDiscovery
 import br.com.tfeventos.vmixcut.core.VmixInput
@@ -14,6 +15,11 @@ import br.com.tfeventos.vmixcut.data.AppSettings
 import br.com.tfeventos.vmixcut.data.SettingsStore
 import br.com.tfeventos.vmixcut.net.LocalNetwork
 import br.com.tfeventos.vmixcut.net.NetworkBinder
+import br.com.tfeventos.vmixcut.video.OmtDiscovery
+import br.com.tfeventos.vmixcut.video.OmtGuard
+import br.com.tfeventos.vmixcut.video.VideoLog
+import br.com.tfeventos.vmixcut.video.VideoMode
+import br.com.tfeventos.vmixcut.video.VideoSupport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -76,6 +82,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _scan = MutableStateFlow(ScanUi())
     val scan: StateFlow<ScanUi> = _scan.asStateFlow()
 
+    // ---- vídeo OMT: achar sozinho quais saídas do vMix são o PGM e o Preview
+    private val omtDiscovery = OmtDiscovery(app) { diag.add(it) }
+    private val omtFinder = OmtFinder(
+        scope = viewModelScope,
+        nsd = omtDiscovery.sources,
+        startNsd = { omtDiscovery.start() },
+        stopNsd = { omtDiscovery.stop() },
+        log = { diag.add(it) },
+    )
+    val omt: StateFlow<OmtFinder.Ui> = omtFinder.ui
+
+    /** Aviso para o usuário (ex.: "o OMT travou o app; voltei para SRT"). Vazio = nada a mostrar. */
+    private val _notice = MutableStateFlow("")
+    val notice: StateFlow<String> = _notice.asStateFlow()
+
     private var scanJob: Job? = null
     private var autoScanJob: Job? = null
     private var autoScanned = false
@@ -83,9 +104,36 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         client.useGuid = store.value.useGuid
+        VideoLog.sink = { diag.add(it) }
+        diag.add("vídeo: SRT disponível=${VideoSupport.AVAILABLE}, OMT disponível=${VideoSupport.omtAvailable()}")
+        // Se da última vez o app fechou de repente com o OMT ligado, volta para SRT e avisa
+        if (OmtGuard.init(app)) {
+            diag.add("OMT: da última vez o app fechou de repente com o vídeo OMT ligado; voltando para SRT")
+            store.update { it.copy(videoMode = VideoMode.SRT) }
+            _notice.value = "O app fechou de repente enquanto mostrava o vídeo OMT, então voltei para SRT por segurança. " +
+                "Para tentar o OMT de novo: Ajustes → Vídeo."
+        }
         viewModelScope.launch {
             client.connection.collect { c -> onConnectionChanged(c.state) }
         }
+    }
+
+    /** Liga a busca de saídas OMT só quando faz sentido (conectado ao vMix, vídeo ligado, modo OMT, tela na frente). */
+    private fun updateOmtFinder() {
+        val s = store.value
+        val c = client.connection.value
+        val want = started && VideoSupport.omtAvailable() && s.videoEnabled && s.videoMode == VideoMode.OMT &&
+            c.state != ConnState.IDLE && c.host.isNotBlank()
+        if (want) omtFinder.start(c.host) else omtFinder.stop()
+    }
+
+    fun omtRescan() {
+        diag.add("OMT: busca manual pedida")
+        omtFinder.rescanNow()
+    }
+
+    fun dismissNotice() {
+        _notice.value = ""
     }
 
     /**
@@ -93,6 +141,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * uma vez por "queda". Se achar um único vMix, o app passa a usar ele.
      */
     private fun onConnectionChanged(st: ConnState) {
+        updateOmtFinder()
         when (st) {
             ConnState.CONNECTED -> {
                 _showConnect.value = false
@@ -125,6 +174,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onStart() {
         started = true
+        updateOmtFinder()
         if (store.value.bindWifi) binder.start()
         val host = store.value.lastHost
         if (host.isNotBlank()) {
@@ -137,6 +187,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onStop() {
         started = false
+        omtFinder.stop()
         cancelScan()
         autoScanJob?.cancel()
         autoScanJob = null
@@ -263,6 +314,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         store.update(change)
         val after = store.value
         client.useGuid = after.useGuid
+        if (before.videoMode != after.videoMode || before.videoEnabled != after.videoEnabled) updateOmtFinder()
         if (started) {
             if (before.bindWifi != after.bindWifi) {
                 if (after.bindWifi) binder.start() else binder.stop()
@@ -304,6 +356,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        omtFinder.stop()
         client.disconnect()
         binder.stop()
         super.onCleared()

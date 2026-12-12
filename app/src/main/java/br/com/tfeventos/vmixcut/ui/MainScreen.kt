@@ -39,6 +39,9 @@ import br.com.tfeventos.vmixcut.core.ConnectionInfo
 import br.com.tfeventos.vmixcut.core.VmixInput
 import br.com.tfeventos.vmixcut.core.VmixLogic
 import br.com.tfeventos.vmixcut.core.VmixState
+import br.com.tfeventos.vmixcut.core.OmtSource
+import br.com.tfeventos.vmixcut.video.VideoMode
+import br.com.tfeventos.vmixcut.video.VideoSource
 import br.com.tfeventos.vmixcut.video.VideoSupport
 
 @Composable
@@ -101,12 +104,28 @@ private fun SwitcherScreen(vm: MainViewModel) {
         if (settings.hideAudioInputs) state.inputs.filterNot { it.isAudioOnly } else state.inputs
     }
 
-    // Endereços do vídeo SRT (o vMix é o "Listener"; o app liga nele)
+    // De onde vem o vídeo do PGM e do Preview: OMT (achado sozinho ou pela porta digitada) ou SRT (o vMix é o "Listener")
+    val omt by vm.omt.collectAsStateWithLifecycle()
+    val notice by vm.notice.collectAsStateWithLifecycle()
     val videoOn = VideoSupport.AVAILABLE && settings.videoEnabled &&
         conn.state != ConnState.IDLE && conn.host.isNotBlank()
-    val latencyUs = settings.srtLatencyMs * 1000
-    val pgmUrl = if (videoOn) "srt://${conn.host}:${settings.pgmSrtPort}?latency=$latencyUs" else null
-    val prvUrl = if (videoOn) "srt://${conn.host}:${settings.prvSrtPort}?latency=$latencyUs" else null
+    val omtMode = VideoSupport.omtAvailable() && settings.videoMode == VideoMode.OMT
+    var pgmVideo: VideoSource? = null
+    var prvVideo: VideoSource? = null
+    var videoHint = ""
+    if (videoOn) {
+        if (omtMode) {
+            val autoPgm = if (settings.omtSwap) omt.pick.prv else omt.pick.pgm
+            val autoPrv = if (settings.omtSwap) omt.pick.pgm else omt.pick.prv
+            pgmVideo = omtSource("PGM", settings.omtPgmPort, autoPgm, conn.host, settings.omtQuality)
+            prvVideo = omtSource("PRV", settings.omtPrvPort, autoPrv, conn.host, settings.omtQuality)
+            videoHint = if (omt.searching || !omt.active) "procurando OMT…" else "OMT: saída não encontrada"
+        } else {
+            val latencyUs = settings.srtLatencyMs * 1000
+            pgmVideo = VideoSource.Srt("srt://${conn.host}:${settings.pgmSrtPort}?latency=$latencyUs")
+            prvVideo = VideoSource.Srt("srt://${conn.host}:${settings.prvSrtPort}?latency=$latencyUs")
+        }
+    }
 
     val buzz: () -> Unit = {
         if (settings.haptics) {
@@ -148,8 +167,8 @@ private fun SwitcherScreen(vm: MainViewModel) {
                         Modifier.width(leftW).fillMaxHeight(),
                         verticalArrangement = Arrangement.spacedBy(gap),
                     ) {
-                        MonitorPane("PGM", TfColors.Pgm, pgmTitle, pgmUrl, Modifier.fillMaxWidth())
-                        MonitorPane("PRV", TfColors.Prv, prvTitle, prvUrl, Modifier.fillMaxWidth())
+                        MonitorPane("PGM", TfColors.Pgm, pgmTitle, pgmVideo, videoHint, Modifier.fillMaxWidth())
+                        MonitorPane("PRV", TfColors.Prv, prvTitle, prvVideo, videoHint, Modifier.fillMaxWidth())
                         MasterMeters(meters, state.masterMuted, Modifier.fillMaxWidth().height(meterH))
                     }
                     Column(
@@ -168,6 +187,7 @@ private fun SwitcherScreen(vm: MainViewModel) {
                             )
                         }
                         if (readProblem) ReadProblemBanner { vm.openDiagnostics() }
+                        if (notice.isNotEmpty()) NoticeBanner(notice) { vm.dismissNotice() }
                         SwitcherGrid(
                             inputs = inputs,
                             pgm = pgm,
@@ -188,8 +208,8 @@ private fun SwitcherScreen(vm: MainViewModel) {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
                 TopBar(conn, state, latency, false, { vm.openSettings() }, { vm.openConnect() })
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    MonitorPane("PRV", TfColors.Prv, prvTitle, prvUrl, Modifier.weight(1f))
-                    MonitorPane("PGM", TfColors.Pgm, pgmTitle, pgmUrl, Modifier.weight(1f))
+                    MonitorPane("PRV", TfColors.Prv, prvTitle, prvVideo, videoHint, Modifier.weight(1f))
+                    MonitorPane("PGM", TfColors.Pgm, pgmTitle, pgmVideo, videoHint, Modifier.weight(1f))
                 }
                 MasterMeters(meters, state.masterMuted, Modifier.fillMaxWidth().height(24.dp))
                 ControlsRow(
@@ -204,6 +224,7 @@ private fun SwitcherScreen(vm: MainViewModel) {
                     )
                 }
                 if (readProblem) ReadProblemBanner { vm.openDiagnostics() }
+                if (notice.isNotEmpty()) NoticeBanner(notice) { vm.dismissNotice() }
                 SwitcherGrid(
                     inputs = inputs,
                     pgm = pgm,
@@ -292,6 +313,34 @@ private fun ReadProblemBanner(onClick: () -> Unit) {
             "⚠ Não consegui ler os inputs do vMix. Toque aqui para ver o diagnóstico.",
             color = TfColors.Text,
             fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
+}
+
+/** Escolhe a saída OMT de um quadro: a porta digitada (se houver) ou a que foi achada sozinha. */
+private fun omtSource(label: String, manualPort: Int, auto: OmtSource?, vmixHost: String, quality: Int): VideoSource.Omt? =
+    when {
+        manualPort > 0 -> VideoSource.Omt(label, vmixHost, manualPort, quality)
+        auto != null -> VideoSource.Omt(label, auto.host, auto.port, quality)
+        else -> null
+    }
+
+/** Aviso amarelo; tocar fecha. */
+@Composable
+private fun NoticeBanner(text: String, onDismiss: () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(TfColors.Warn)
+            .clickable(onClick = onDismiss)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+    ) {
+        Text(
+            "$text  (toque para fechar)",
+            color = androidx.compose.ui.graphics.Color.Black,
+            fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
         )
     }

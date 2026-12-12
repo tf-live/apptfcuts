@@ -9,11 +9,13 @@ import androidx.compose.ui.Modifier
  */
 object VideoSupport {
     const val AVAILABLE = false
+
+    fun omtAvailable(): Boolean = false
 }
 
 @Composable
 fun VideoSurface(
-    url: String?,
+    source: VideoSource?,
     modifier: Modifier = Modifier,
     onStatus: (String) -> Unit = {},
 ) {

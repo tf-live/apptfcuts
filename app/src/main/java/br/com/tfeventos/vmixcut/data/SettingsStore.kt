@@ -31,6 +31,16 @@ data class AppSettings(
     val pgmSrtPort: Int = 9000,
     val prvSrtPort: Int = 9001,
     val srtLatencyMs: Int = 120,
+    // ---- vídeo (OMT) ----
+    /** 0 = SRT, 1 = OMT (quando este APK tem o OMT; senão o app usa SRT). */
+    val videoMode: Int = 1,
+    /** Qualidade do OMT: 0 = Prévia (miniatura leve), 1 = Baixa, 2 = Média, 3 = Alta. */
+    val omtQuality: Int = 0,
+    /** Porta OMT do PGM / do Preview; 0 = descobrir sozinho. */
+    val omtPgmPort: Int = 0,
+    val omtPrvPort: Int = 0,
+    /** Troca qual saída achada sozinha vira PGM e qual vira Preview. */
+    val omtSwap: Boolean = false,
 )
 
 class SettingsStore(context: Context) {
@@ -55,6 +65,10 @@ class SettingsStore(context: Context) {
         pgmSrtPort = s.pgmSrtPort.coerceIn(1, 65535),
         prvSrtPort = s.prvSrtPort.coerceIn(1, 65535),
         srtLatencyMs = s.srtLatencyMs.coerceIn(20, 2000),
+        videoMode = if (s.videoMode == 0) 0 else 1,
+        omtQuality = s.omtQuality.coerceIn(0, 3),
+        omtPgmPort = if (s.omtPgmPort in 1..65535) s.omtPgmPort else 0,
+        omtPrvPort = if (s.omtPrvPort in 1..65535) s.omtPrvPort else 0,
     )
 
     private fun load(): AppSettings {
@@ -75,6 +89,11 @@ class SettingsStore(context: Context) {
                 pgmSrtPort = prefs.getInt("pgmSrtPort", d.pgmSrtPort),
                 prvSrtPort = prefs.getInt("prvSrtPort", d.prvSrtPort),
                 srtLatencyMs = prefs.getInt("srtLatencyMs", d.srtLatencyMs),
+                videoMode = prefs.getInt("videoMode", d.videoMode),
+                omtQuality = prefs.getInt("omtQuality", d.omtQuality),
+                omtPgmPort = prefs.getInt("omtPgmPort", d.omtPgmPort),
+                omtPrvPort = prefs.getInt("omtPrvPort", d.omtPrvPort),
+                omtSwap = prefs.getBoolean("omtSwap", d.omtSwap),
             ),
         )
     }
@@ -95,6 +114,11 @@ class SettingsStore(context: Context) {
             .putInt("pgmSrtPort", s.pgmSrtPort)
             .putInt("prvSrtPort", s.prvSrtPort)
             .putInt("srtLatencyMs", s.srtLatencyMs)
+            .putInt("videoMode", s.videoMode)
+            .putInt("omtQuality", s.omtQuality)
+            .putInt("omtPgmPort", s.omtPgmPort)
+            .putInt("omtPrvPort", s.omtPrvPort)
+            .putBoolean("omtSwap", s.omtSwap)
             .apply()
     }
 }

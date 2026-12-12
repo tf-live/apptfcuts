@@ -51,6 +51,7 @@ import br.com.tfeventos.vmixcut.core.MeterSnapshot
 import br.com.tfeventos.vmixcut.core.VmixInput
 import br.com.tfeventos.vmixcut.core.VmixOverlay
 import br.com.tfeventos.vmixcut.core.VmixState
+import br.com.tfeventos.vmixcut.video.VideoSource
 import br.com.tfeventos.vmixcut.video.VideoSupport
 import br.com.tfeventos.vmixcut.video.VideoSurface
 import kotlin.math.max
@@ -155,11 +156,12 @@ fun MonitorPane(
     label: String,
     color: Color,
     title: String,
-    videoUrl: String?,
+    video: VideoSource?,
+    hint: String,
     modifier: Modifier = Modifier,
 ) {
-    var videoStatus by remember(videoUrl) { mutableStateOf("") }
-    val hasVideo = videoUrl != null && VideoSupport.AVAILABLE
+    var videoStatus by remember(video) { mutableStateOf("") }
+    val hasVideo = video != null && VideoSupport.AVAILABLE
     val live = hasVideo && videoStatus == "ao vivo"
     val shape = RoundedCornerShape(8.dp)
 
@@ -171,7 +173,7 @@ fun MonitorPane(
             .border(3.dp, color, shape),
     ) {
         if (hasVideo) {
-            VideoSurface(url = videoUrl, modifier = Modifier.fillMaxSize(), onStatus = { videoStatus = it })
+            VideoSurface(source = video, modifier = Modifier.fillMaxSize(), onStatus = { videoStatus = it })
         }
         if (!live) {
             Column(
@@ -187,8 +189,9 @@ fun MonitorPane(
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
                 )
-                if (hasVideo && videoStatus.isNotEmpty()) {
-                    Text(videoStatus, color = TfColors.TextDim, fontSize = 11.sp)
+                val sub = if (hasVideo) videoStatus else hint
+                if (sub.isNotEmpty()) {
+                    Text(sub, color = TfColors.TextDim, fontSize = 11.sp, textAlign = TextAlign.Center)
                 }
             }
         }

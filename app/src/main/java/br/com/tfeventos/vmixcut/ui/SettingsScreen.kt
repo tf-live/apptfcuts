@@ -34,6 +34,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import br.com.tfeventos.vmixcut.data.AppSettings
+import br.com.tfeventos.vmixcut.video.OmtModes
+import br.com.tfeventos.vmixcut.video.OmtSupport
+import br.com.tfeventos.vmixcut.video.VideoMode
 import br.com.tfeventos.vmixcut.video.VideoSupport
 
 /** Ajustes, por cima da tela principal. */
@@ -119,23 +123,33 @@ fun SettingsScreen(vm: MainViewModel) {
         if (!VideoSupport.AVAILABLE) {
             Label("Esta versão (lite) não tem vídeo. Instale a versão completa para ver o Preview e o PGM.")
         } else {
+            val omtOk = VideoSupport.omtAvailable()
             SettingSwitch("Mostrar vídeo", null, s.videoEnabled) { v -> vm.updateSettings { it.copy(videoEnabled = v) } }
-            NumberField("Porta SRT do PGM (Output 1 do vMix)", s.pgmSrtPort, 1, 65535) { v ->
-                vm.updateSettings { it.copy(pgmSrtPort = v) }
+            Label("Tipo de vídeo")
+            if (omtOk) {
+                ChoiceRow(
+                    listOf("OMT" to VideoMode.OMT, "SRT" to VideoMode.SRT),
+                    s.videoMode,
+                ) { v -> vm.updateSettings { it.copy(videoMode = v) } }
+            } else {
+                Label("Nesta versão só há SRT (${OmtSupport.describe()}).")
             }
-            NumberField("Porta SRT do Preview (Output 2 do vMix)", s.prvSrtPort, 1, 65535) { v ->
-                vm.updateSettings { it.copy(prvSrtPort = v) }
+            if (omtOk && s.videoMode == VideoMode.OMT) {
+                OmtVideoSettings(vm, s)
+            } else {
+                SrtVideoSettings(vm, s)
             }
-            Label("Atraso do SRT (menor = mais rápido, mas mais sensível a falhas do Wi-Fi)")
-            ChoiceRow(
-                listOf("60 ms" to 60, "120 ms" to 120, "250 ms" to 250, "500 ms" to 500),
-                s.srtLatencyMs,
-            ) { v -> vm.updateSettings { it.copy(srtLatencyMs = v) } }
-            Label("O vídeo é só para acompanhar (atraso de uns 0,5 a 1 s). Os cortes vão direto pela API e não esperam o vídeo.")
+            Label(
+                "O vídeo é só para acompanhar (tem algum atraso). Os cortes vão direto pela API do vMix " +
+                    "e não esperam o vídeo. NDI não está incluído: o OMT faz o papel dele.",
+            )
         }
 
         Spacer(Modifier.height(10.dp))
-        Label("TF vMix Cut 1.1 • TF Eventos")
+        Label("TF vMix Cut 2.0 • TF Eventos")
+        if (VideoSupport.omtAvailable()) {
+            Label("OMT: decodificador libvmx © 2025 Open Media Transport Contributors (licença MIT).")
+        }
         Spacer(Modifier.height(24.dp))
     }
 }
@@ -214,5 +228,84 @@ private fun NumberField(label: String, value: Int, min: Int, max: Int, onValue: 
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun SrtVideoSettings(vm: MainViewModel, s: AppSettings) {
+    NumberField("Porta SRT do PGM (Output 1 do vMix)", s.pgmSrtPort, 1, 65535) { v ->
+        vm.updateSettings { it.copy(pgmSrtPort = v) }
+    }
+    NumberField("Porta SRT do Preview (Output 2 do vMix)", s.prvSrtPort, 1, 65535) { v ->
+        vm.updateSettings { it.copy(prvSrtPort = v) }
+    }
+    Label("Atraso do SRT (menor = mais rápido, mas mais sensível a falhas do Wi-Fi)")
+    ChoiceRow(
+        listOf("60 ms" to 60, "120 ms" to 120, "250 ms" to 250, "500 ms" to 500),
+        s.srtLatencyMs,
+    ) { v -> vm.updateSettings { it.copy(srtLatencyMs = v) } }
+    Label("No vMix: Settings → Outputs → Output 1 e 2 → SRT, modo Listener, nas portas acima.")
+}
+
+@Composable
+private fun OmtVideoSettings(vm: MainViewModel, s: AppSettings) {
+    val omt by vm.omt.collectAsStateWithLifecycle()
+
+    Label("Qualidade do vídeo OMT")
+    ChoiceRow(
+        listOf(
+            OmtModes.name(OmtModes.PREVIEW) to OmtModes.PREVIEW,
+            OmtModes.name(OmtModes.LOW) to OmtModes.LOW,
+            OmtModes.name(OmtModes.MEDIUM) to OmtModes.MEDIUM,
+            OmtModes.name(OmtModes.HIGH) to OmtModes.HIGH,
+        ),
+        s.omtQuality,
+    ) { v -> vm.updateSettings { it.copy(omtQuality = v) } }
+    Label(
+        when (s.omtQuality) {
+            OmtModes.PREVIEW ->
+                "Prévia: o vMix manda uma miniatura de 1/8 do tamanho (240×135 num vídeo Full HD). Quase não pesa na rede " +
+                    "e é o mais fluido, mas a imagem é pequena e suave. Bom para acompanhar o que está no ar."
+            OmtModes.LOW ->
+                "Baixa: quadro inteiro, bem comprimido (cerca de 43 Mbps por quadro em 1080p30; PGM e Preview juntos = o dobro). " +
+                    "Precisa de Wi-Fi 5 GHz bom e de um celular rápido."
+            OmtModes.MEDIUM ->
+                "Média: quadro inteiro, cerca de 100 Mbps por quadro em 1080p30. Só com rede excelente (de preferência cabo)."
+            else ->
+                "Alta: quadro inteiro, cerca de 130 Mbps por quadro em 1080p30. Só com rede excelente (de preferência cabo)."
+        },
+    )
+
+    OutlinedButton(onClick = { vm.omtRescan() }) { Text("Procurar OMT na rede agora") }
+    val pgm = if (s.omtSwap) omt.pick.prv else omt.pick.pgm
+    val prv = if (s.omtSwap) omt.pick.pgm else omt.pick.prv
+    when {
+        !omt.active -> Label("A busca começa quando o app está conectado ao vMix.")
+        else -> {
+            Label(
+                "PGM: " + (if (s.omtPgmPort > 0) "porta ${s.omtPgmPort} (digitada)" else pgm?.label ?: "não achei") + "\n" +
+                    "Preview: " + (if (s.omtPrvPort > 0) "porta ${s.omtPrvPort} (digitada)" else prv?.label ?: "não achei"),
+            )
+            if (omt.message.isNotEmpty()) Label(omt.message)
+            if (omt.sources.isNotEmpty()) {
+                Label("Saídas OMT achadas:\n" + omt.sources.joinToString("\n") { "• ${it.label}" })
+            }
+        }
+    }
+    SettingSwitch(
+        "Trocar PGM e Preview",
+        "Use se o vídeo do PGM aparecer no quadro do Preview (vale só para o que o app acha sozinho).",
+        s.omtSwap,
+    ) { v -> vm.updateSettings { it.copy(omtSwap = v) } }
+    NumberField("Porta OMT do PGM (0 = achar sozinho)", s.omtPgmPort, 0, 65535) { v ->
+        vm.updateSettings { it.copy(omtPgmPort = v) }
+    }
+    NumberField("Porta OMT do Preview (0 = achar sozinho)", s.omtPrvPort, 0, 65535) { v ->
+        vm.updateSettings { it.copy(omtPrvPort = v) }
+    }
+    Label(
+        "No vMix: Settings → Outputs → ligue o botão OMT no Output 1 (PGM) e no Output 2 (Preview). " +
+            "Se não achar: libere no Firewall do Windows as portas TCP 6400–6600 e UDP 5353, e confira se o celular " +
+            "está na mesma rede (sem 'isolamento de clientes' no roteador).",
     )
 }
