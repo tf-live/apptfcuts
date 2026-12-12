@@ -97,16 +97,18 @@ fun SettingsScreen(vm: MainViewModel) {
             vm.closeSettings()
             vm.openConnect()
         }) { Text("Trocar de vMix / buscar na rede") }
-        Label("Velocidade de leitura do estado e do áudio")
+        Label("Intervalo de leitura do estado e do áudio (maior = rede mais leve; o app já aumenta sozinho se a rede ficar lenta)")
         ChoiceRow(
-            listOf("50 ms" to 50, "100 ms" to 100, "200 ms" to 200, "500 ms" to 500),
+            listOf("100 ms" to 100, "200 ms" to 200, "500 ms" to 500, "1 s" to 1000),
             s.pollMs,
         ) { v -> vm.updateSettings { it.copy(pollMs = v) } }
         SettingSwitch(
             "Sempre usar a rede Wi-Fi / cabo",
-            "Mesmo se o Wi-Fi do evento não tiver internet, o app não manda o tráfego pelos dados móveis.",
+            "Mesmo se o Wi-Fi do evento não tiver internet, o app não manda o tráfego pelos dados móveis. " +
+                "Também segura o Wi-Fi do aparelho em modo de baixo atraso.",
             s.bindWifi,
         ) { v -> vm.updateSettings { it.copy(bindWifi = v) } }
+        OutlinedButton(onClick = { vm.openDiagnostics() }) { Text("Diagnóstico da conexão (copiar / enviar)") }
         SettingSwitch(
             "Tela cheia (esconder barras do Android)",
             null,
@@ -133,7 +135,7 @@ fun SettingsScreen(vm: MainViewModel) {
         }
 
         Spacer(Modifier.height(10.dp))
-        Label("TF vMix Cut 1.0 • TF Eventos")
+        Label("TF vMix Cut 1.1 • TF Eventos")
         Spacer(Modifier.height(24.dp))
     }
 }

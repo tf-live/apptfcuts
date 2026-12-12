@@ -5,6 +5,8 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.net.wifi.WifiManager
+import android.os.Build
 import java.net.Inet4Address
 import java.net.NetworkInterface
 
@@ -62,14 +64,20 @@ object LocalNetwork {
  * Faz o app usar sempre a rede Wi-Fi/cabo para falar com o vMix.
  * Sem isso, se o Wi-Fi do evento não tem internet, o Android pode mandar o tráfego pelos dados
  * móveis e o vMix "some".
+ *
+ * Também segura o Wi-Fi do aparelho em modo de baixo atraso (WifiLock): sem isso o rádio "cochila" entre
+ * um toque e outro e o primeiro corte depois de uma pausa pode demorar ou a conexão ficar instável.
  */
 class NetworkBinder(context: Context) {
-    private val cm = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    private val appContext = context.applicationContext
+    private val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
     private var callback: ConnectivityManager.NetworkCallback? = null
     private var bound: Network? = null
+    private var wifiLock: WifiManager.WifiLock? = null
 
     @Suppress("DEPRECATION")
     fun start() {
+        acquireWifiLock()
         if (callback != null) return
         // Liga já na rede atual (o callback só avisa um instante depois)
         try {
@@ -111,6 +119,7 @@ class NetworkBinder(context: Context) {
     }
 
     fun stop() {
+        releaseWifiLock()
         callback?.let {
             try {
                 cm.unregisterNetworkCallback(it)
@@ -123,6 +132,34 @@ class NetworkBinder(context: Context) {
             cm.bindProcessToNetwork(null)
         } catch (_: Exception) {
         }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun acquireWifiLock() {
+        try {
+            if (wifiLock?.isHeld == true) return
+            val wm = appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return
+            val mode = if (Build.VERSION.SDK_INT >= 29) {
+                WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+            } else {
+                WifiManager.WIFI_MODE_FULL_HIGH_PERF
+            }
+            val lock = wm.createWifiLock(mode, "TFvMixCut")
+            lock.setReferenceCounted(false)
+            lock.acquire()
+            wifiLock = lock
+        } catch (_: Exception) {
+            // sem permissão ou sem Wi-Fi: segue sem o bloqueio
+        }
+    }
+
+    private fun releaseWifiLock() {
+        try {
+            val l = wifiLock
+            if (l != null && l.isHeld) l.release()
+        } catch (_: Exception) {
+        }
+        wifiLock = null
     }
 
     private fun bind(network: Network) {

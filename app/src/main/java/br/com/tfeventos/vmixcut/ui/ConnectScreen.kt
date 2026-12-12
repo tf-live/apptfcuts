@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -81,7 +82,25 @@ fun ConnectScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
         ) {
             Text(if (scan.scanning) "Procurando…" else "Buscar vMix na rede", fontSize = 16.sp, fontWeight = FontWeight.Bold)
         }
-        if (scan.message.isNotBlank()) {
+        if (scan.scanning && scan.total > 0) {
+            val frac = (scan.done.toFloat() / scan.total.toFloat()).coerceIn(0f, 1f)
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(TfColors.Button),
+            ) {
+                Box(Modifier.fillMaxWidth(frac).height(6.dp).background(TfColors.Overlay))
+            }
+            Text(
+                "Testando ${scan.done} de ${scan.total} endereços" +
+                    (if (scan.networks.isNotBlank()) " (rede ${scan.networks})" else ""),
+                color = TfColors.TextDim,
+                fontSize = 12.sp,
+            )
+        }
+        if (scan.message.isNotBlank() && !(scan.scanning && scan.total > 0)) {
             Text(scan.message, color = TfColors.TextDim, fontSize = 13.sp)
         }
         scan.found.forEach { f ->
@@ -100,7 +119,11 @@ fun ConnectScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                 Column {
                     Text(f.host, color = TfColors.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     Text(
-                        if (f.version.isNotBlank()) "vMix ${f.version}" else "vMix",
+                        when {
+                            !f.confirmed -> "porta 8099 aberta (não confirmou ser vMix)"
+                            f.version.isNotBlank() -> "vMix ${f.version}"
+                            else -> "vMix"
+                        },
                         color = TfColors.TextDim,
                         fontSize = 12.sp,
                     )
@@ -134,6 +157,10 @@ fun ConnectScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
             OutlinedButton(onClick = { vm.closeConnect() }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
                 Text("Voltar")
             }
+        }
+
+        OutlinedButton(onClick = { vm.openDiagnostics() }, modifier = Modifier.fillMaxWidth().height(44.dp)) {
+            Text("Diagnóstico (o que o app está vendo)", fontSize = 13.sp)
         }
 
         Spacer(Modifier.height(8.dp))

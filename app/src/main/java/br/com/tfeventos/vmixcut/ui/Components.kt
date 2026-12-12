@@ -460,6 +460,7 @@ fun SwitcherGrid(
     fireOnDown: Boolean,
     onTap: (VmixInput) -> Unit,
     modifier: Modifier = Modifier,
+    emptyHint: String = "Nenhum input no vMix",
 ) {
     val gap = 6.dp
     val pagerHeight = 38.dp
@@ -468,9 +469,10 @@ fun SwitcherGrid(
     BoxWithConstraints(modifier) {
         if (inputs.isEmpty()) {
             Text(
-                "Nenhum input no vMix",
+                emptyHint,
                 color = TfColors.TextDim,
-                modifier = Modifier.align(Alignment.Center),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.align(Alignment.Center).padding(12.dp),
             )
             return@BoxWithConstraints
         }

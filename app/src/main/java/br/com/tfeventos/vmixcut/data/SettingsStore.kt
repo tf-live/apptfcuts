@@ -24,8 +24,8 @@ data class AppSettings(
     val immersive: Boolean = false,
     /** true = manda o GUID do input (imune a renumeração); false = manda o número. */
     val useGuid: Boolean = false,
-    /** Intervalo entre leituras do estado/áudio do vMix, em ms. */
-    val pollMs: Int = 100,
+    /** Intervalo entre leituras do estado/áudio do vMix, em ms (o app aumenta sozinho se a rede estiver lenta). */
+    val pollMs: Int = 200,
     // ---- vídeo (SRT) ----
     val videoEnabled: Boolean = true,
     val pgmSrtPort: Int = 9000,
@@ -51,7 +51,7 @@ class SettingsStore(context: Context) {
     private fun sanitize(s: AppSettings) = s.copy(
         lastHost = s.lastHost.trim(),
         fadeMs = s.fadeMs.coerceIn(50, 10_000),
-        pollMs = s.pollMs.coerceIn(50, 1000),
+        pollMs = s.pollMs.coerceIn(100, 2000),
         pgmSrtPort = s.pgmSrtPort.coerceIn(1, 65535),
         prvSrtPort = s.prvSrtPort.coerceIn(1, 65535),
         srtLatencyMs = s.srtLatencyMs.coerceIn(20, 2000),
@@ -70,7 +70,7 @@ class SettingsStore(context: Context) {
                 bindWifi = prefs.getBoolean("bindWifi", d.bindWifi),
                 immersive = prefs.getBoolean("immersive", d.immersive),
                 useGuid = prefs.getBoolean("useGuid", d.useGuid),
-                pollMs = prefs.getInt("pollMs", d.pollMs),
+                pollMs = prefs.getInt("pollMs2", d.pollMs), // chave nova: o padrão antigo (100) deixava a rede pesada
                 videoEnabled = prefs.getBoolean("videoEnabled", d.videoEnabled),
                 pgmSrtPort = prefs.getInt("pgmSrtPort", d.pgmSrtPort),
                 prvSrtPort = prefs.getInt("prvSrtPort", d.prvSrtPort),
@@ -90,7 +90,7 @@ class SettingsStore(context: Context) {
             .putBoolean("bindWifi", s.bindWifi)
             .putBoolean("immersive", s.immersive)
             .putBoolean("useGuid", s.useGuid)
-            .putInt("pollMs", s.pollMs)
+            .putInt("pollMs2", s.pollMs)
             .putBoolean("videoEnabled", s.videoEnabled)
             .putInt("pgmSrtPort", s.pgmSrtPort)
             .putInt("prvSrtPort", s.prvSrtPort)

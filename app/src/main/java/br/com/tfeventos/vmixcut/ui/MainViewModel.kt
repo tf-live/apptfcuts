@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import br.com.tfeventos.vmixcut.core.ConnState
+import br.com.tfeventos.vmixcut.core.DiagLog
 import br.com.tfeventos.vmixcut.core.DiscoveredVmix
 import br.com.tfeventos.vmixcut.core.VmixClient
 import br.com.tfeventos.vmixcut.core.VmixDiscovery
@@ -15,6 +16,7 @@ import br.com.tfeventos.vmixcut.net.LocalNetwork
 import br.com.tfeventos.vmixcut.net.NetworkBinder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,6 +30,11 @@ data class ScanUi(
     val scanning: Boolean = false,
     val found: List<DiscoveredVmix> = emptyList(),
     val message: String = "",
+    /** Endereços já testados / total (para a barra de progresso). */
+    val done: Int = 0,
+    val total: Int = 0,
+    /** Redes em que a busca está procurando, ex.: "192.168.0.15/24". */
+    val networks: String = "",
 )
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -35,14 +42,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val store = SettingsStore(app)
     private val binder = NetworkBinder(app)
 
+    /** Registro do que o app fez/recebeu (tela Diagnóstico). */
+    val diag = DiagLog()
+
     val settings: StateFlow<AppSettings> = store.flow
 
-    val client = VmixClient(viewModelScope) { Log.d("TFvMixCut", it) }
+    val client = VmixClient(viewModelScope) { msg ->
+        Log.d("TFvMixCut", msg)
+        diag.add(msg)
+    }
     val connection = client.connection
     val state = client.state
     val tally = client.tally
     val meters = client.meters
     val cutLatencyMs = client.cutLatencyMs
+    val stateInfo = client.stateInfo
 
     private val _mode = MutableStateFlow(ControlMode.CUT)
     val mode: StateFlow<ControlMode> = _mode.asStateFlow()
@@ -56,17 +70,53 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _showSettings = MutableStateFlow(false)
     val showSettings: StateFlow<Boolean> = _showSettings.asStateFlow()
 
+    private val _showDiagnostics = MutableStateFlow(false)
+    val showDiagnostics: StateFlow<Boolean> = _showDiagnostics.asStateFlow()
+
     private val _scan = MutableStateFlow(ScanUi())
     val scan: StateFlow<ScanUi> = _scan.asStateFlow()
 
     private var scanJob: Job? = null
+    private var autoScanJob: Job? = null
+    private var autoScanned = false
     private var started = false
 
     init {
         client.useGuid = store.value.useGuid
         viewModelScope.launch {
-            client.connection.collect { c ->
-                if (c.state == ConnState.CONNECTED) _showConnect.value = false
+            client.connection.collect { c -> onConnectionChanged(c.state) }
+        }
+    }
+
+    /**
+     * Sem conexão por uns segundos (o vMix mudou de IP, por exemplo): procura sozinho na rede,
+     * uma vez por "queda". Se achar um único vMix, o app passa a usar ele.
+     */
+    private fun onConnectionChanged(st: ConnState) {
+        when (st) {
+            ConnState.CONNECTED -> {
+                _showConnect.value = false
+                autoScanned = false
+                autoScanJob?.cancel()
+                autoScanJob = null
+            }
+            ConnState.CONNECTING, ConnState.RECONNECTING -> {
+                if (autoScanJob == null && !autoScanned) {
+                    autoScanJob = viewModelScope.launch {
+                        delay(7000)
+                        autoScanJob = null
+                        val now = client.connection.value.state
+                        if (started && (now == ConnState.CONNECTING || now == ConnState.RECONNECTING)) {
+                            autoScanned = true
+                            diag.add("sem conexão há 7 s: procurando o vMix na rede")
+                            startScan()
+                        }
+                    }
+                }
+            }
+            ConnState.IDLE -> {
+                autoScanJob?.cancel()
+                autoScanJob = null
             }
         }
     }
@@ -88,6 +138,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun onStop() {
         started = false
         cancelScan()
+        autoScanJob?.cancel()
+        autoScanJob = null
         client.disconnect()
         binder.stop()
     }
@@ -101,6 +153,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         store.update { it.copy(lastHost = h) }
         client.useGuid = store.value.useGuid
         if (showConnectScreen) _showConnect.value = true
+        diag.add("conectar em $h (leitura do estado a cada ${store.value.pollMs} ms)")
         client.connect(h, VmixClient.DEFAULT_PORT, store.value.pollMs.toLong())
     }
 
@@ -118,6 +171,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _scan.value = ScanUi(scanning = true, message = "Procurando o vMix na rede…")
         scanJob = viewModelScope.launch {
             val subnets = withContext(Dispatchers.IO) { LocalNetwork.subnets(getApplication<Application>()) }
+            val networks = subnets.joinToString { "${it.ip}/${it.prefix}" }
+            diag.add("busca: redes deste aparelho = ${networks.ifBlank { "nenhuma" }}")
             if (subnets.isEmpty()) {
                 _scan.value = ScanUi(
                     scanning = false,
@@ -126,21 +181,48 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             val hosts = subnets.flatMap { VmixDiscovery.subnetHosts(it.ip, it.prefix) }.distinct()
-            val result = VmixDiscovery.scan(hosts, VmixClient.DEFAULT_PORT, 96) { f ->
-                _scan.update { cur ->
-                    if (cur.found.any { it.host == f.host }) cur else cur.copy(found = (cur.found + f).sortedBy { it.host })
-                }
-            }
+            diag.add("busca: testando ${hosts.size} endereços na porta ${VmixClient.DEFAULT_PORT}")
+            _scan.value = ScanUi(scanning = true, message = "Procurando o vMix na rede…", total = hosts.size, networks = networks)
+            val t0 = System.nanoTime()
+            val result = VmixDiscovery.scan(
+                hosts,
+                VmixClient.DEFAULT_PORT,
+                48,
+                onProgress = { done, total -> _scan.update { it.copy(done = done, total = total) } },
+                log = { diag.add("busca: $it") },
+                onFound = { f ->
+                    diag.add("busca: ${f.host} " + if (f.confirmed) "é o vMix ${f.version}" else "tem a porta aberta (não se identificou)")
+                    _scan.update { cur -> cur.copy(found = (cur.found.filterNot { it.host == f.host } + f).sortedBy { !it.confirmed }) }
+                },
+            )
+            val ms = (System.nanoTime() - t0) / 1_000_000
+            diag.add("busca: terminou em $ms ms com ${result.size} achado(s)")
+            val confirmed = result.filter { it.confirmed }
             _scan.value = ScanUi(
                 scanning = false,
                 found = result,
-                message = if (result.isEmpty()) {
-                    "Nenhum vMix encontrado. Confira se a TCP API está ligada (porta 8099) e digite o IP abaixo."
-                } else {
-                    ""
+                done = hosts.size,
+                total = hosts.size,
+                networks = networks,
+                message = when {
+                    result.isEmpty() ->
+                        "Nenhum vMix encontrado em $networks. Confira se o computador está na mesma rede e se o " +
+                            "Firewall do Windows deixa a porta 8099 passar. Você também pode digitar o IP abaixo."
+                    confirmed.isEmpty() ->
+                        "Achei endereços com a porta 8099 aberta, mas nenhum se identificou como vMix. Toque em um para tentar."
+                    else -> ""
                 },
             )
-            if (result.size == 1 && store.value.lastHost.isBlank()) connectTo(result.first().host)
+            // Um único candidato e ainda sem conexão: usa ele (vale também quando o IP salvo deixou de existir)
+            val candidates = confirmed.ifEmpty { result }
+            val cur = client.connection.value
+            if (candidates.size == 1 && cur.state != ConnState.CONNECTED) {
+                val only = candidates.first().host
+                if (store.value.lastHost.isBlank() || only != store.value.lastHost) {
+                    diag.add("busca: um único candidato ($only): conectando")
+                    connectTo(only)
+                }
+            }
         }
     }
 
@@ -158,6 +240,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun closeSettings() {
         _showSettings.value = false
+    }
+
+    fun openDiagnostics() {
+        _showDiagnostics.value = true
+    }
+
+    fun closeDiagnostics() {
+        _showDiagnostics.value = false
     }
 
     fun setMode(m: ControlMode) {

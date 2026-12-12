@@ -46,11 +46,13 @@ fun MainScreen(vm: MainViewModel, applyImmersive: (Boolean) -> Unit) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val showConnect by vm.showConnect.collectAsStateWithLifecycle()
     val showSettings by vm.showSettings.collectAsStateWithLifecycle()
+    val showDiagnostics by vm.showDiagnostics.collectAsStateWithLifecycle()
     val conn by vm.connection.collectAsStateWithLifecycle()
 
     LaunchedEffect(settings.immersive) { applyImmersive(settings.immersive) }
     BackHandler(enabled = showSettings) { vm.closeSettings() }
     BackHandler(enabled = !showSettings && showConnect && conn.state == ConnState.CONNECTED) { vm.closeConnect() }
+    BackHandler(enabled = showDiagnostics) { vm.closeDiagnostics() }
 
     Box(Modifier.fillMaxSize().background(TfColors.Bg)) {
         if (showConnect) {
@@ -60,6 +62,9 @@ fun MainScreen(vm: MainViewModel, applyImmersive: (Boolean) -> Unit) {
         }
         if (showSettings) {
             SettingsScreen(vm)
+        }
+        if (showDiagnostics) {
+            DiagnosticsScreen(vm)
         }
     }
 }
@@ -73,6 +78,7 @@ private fun SwitcherScreen(vm: MainViewModel) {
     val mode by vm.mode.collectAsStateWithLifecycle()
     val channel by vm.overlayChannel.collectAsStateWithLifecycle()
     val latency by vm.cutLatencyMs.collectAsStateWithLifecycle()
+    val readInfo by vm.stateInfo.collectAsStateWithLifecycle()
     // Só é lido na hora de desenhar os medidores: não recompõe a tela a cada leitura de áudio
     val meters = vm.meters.collectAsStateWithLifecycle()
     val view = LocalView.current
@@ -82,6 +88,14 @@ private fun SwitcherScreen(vm: MainViewModel) {
     val pgmTitle = state.inputByNumber(pgm)?.label ?: ""
     val prvTitle = state.inputByNumber(prv)?.label ?: ""
     val connected = conn.state == ConnState.CONNECTED
+    // Conectou, mas a lista de inputs não vem: diz o que está acontecendo em vez de "Nenhum input"
+    val readProblem = connected && !readInfo.received && readInfo.failures > 0
+    val emptyHint = when {
+        !connected -> "Sem conexão com o vMix"
+        readProblem -> "Conectei no vMix, mas não consegui entender a lista de inputs que ele mandou.\nToque no aviso acima para ver o diagnóstico."
+        !readInfo.received -> "Conectado ao vMix.\nLendo a lista de inputs…"
+        else -> "Nenhum input no vMix"
+    }
 
     val inputs = remember(state.inputs, settings.hideAudioInputs) {
         if (settings.hideAudioInputs) state.inputs.filterNot { it.isAudioOnly } else state.inputs
@@ -153,6 +167,7 @@ private fun SwitcherScreen(vm: MainViewModel) {
                                 Modifier.fillMaxWidth().height(40.dp),
                             )
                         }
+                        if (readProblem) ReadProblemBanner { vm.openDiagnostics() }
                         SwitcherGrid(
                             inputs = inputs,
                             pgm = pgm,
@@ -164,6 +179,7 @@ private fun SwitcherScreen(vm: MainViewModel) {
                             fireOnDown = settings.fireOnDown,
                             onTap = onTap,
                             modifier = Modifier.weight(1f).fillMaxWidth().alpha(gridAlpha),
+                            emptyHint = emptyHint,
                         )
                     }
                 }
@@ -187,6 +203,7 @@ private fun SwitcherScreen(vm: MainViewModel) {
                         Modifier.fillMaxWidth().height(42.dp),
                     )
                 }
+                if (readProblem) ReadProblemBanner { vm.openDiagnostics() }
                 SwitcherGrid(
                     inputs = inputs,
                     pgm = pgm,
@@ -198,6 +215,7 @@ private fun SwitcherScreen(vm: MainViewModel) {
                     fireOnDown = settings.fireOnDown,
                     onTap = onTap,
                     modifier = Modifier.weight(1f).fillMaxWidth().alpha(gridAlpha),
+                    emptyHint = emptyHint,
                 )
             }
         }
@@ -220,7 +238,7 @@ private fun TopBar(
         ConnState.IDLE -> TfColors.Bad
     }
     val label = when (conn.state) {
-        ConnState.CONNECTED -> "${conn.host}  •  vMix ${state.version}"
+        ConnState.CONNECTED -> "${conn.host}  •  vMix ${state.version.ifBlank { conn.version }}"
         ConnState.IDLE -> "Desconectado"
         else -> "Reconectando em ${conn.host}…"
     }
@@ -256,5 +274,25 @@ private fun TopBar(
             SquareButton("⚙", onSettings)
         }
         if (!wide) StatusChips(state)
+    }
+}
+
+/** Aviso vermelho: o vMix respondeu, mas o app não conseguiu ler os inputs. Toque abre o diagnóstico. */
+@Composable
+private fun ReadProblemBanner(onClick: () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(TfColors.PgmDark)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+    ) {
+        Text(
+            "⚠ Não consegui ler os inputs do vMix. Toque aqui para ver o diagnóstico.",
+            color = TfColors.Text,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
     }
 }

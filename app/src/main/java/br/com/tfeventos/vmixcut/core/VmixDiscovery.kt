@@ -8,41 +8,72 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.io.InputStream
+import java.net.ConnectException
 import java.net.InetSocketAddress
 import java.net.Socket
-
-data class DiscoveredVmix(val host: String, val version: String)
+import java.net.SocketTimeoutException
 
 /**
- * Procura o vMix na rede: tenta abrir a porta 8099 (TCP API) em cada IP da sub-rede e
- * confirma perguntando a versão (XMLTEXT vmix/version).
+ * Um endereço que respondeu na porta da TCP API.
+ * [confirmed] = true: o vMix se identificou. false: a porta está aberta mas ele não se identificou a tempo.
+ */
+data class DiscoveredVmix(val host: String, val version: String, val confirmed: Boolean = true)
+
+/**
+ * Procura o vMix na rede: tenta abrir a porta 8099 (TCP API) em cada IP da sub-rede.
+ *
+ * O vMix diz "VERSION OK x.x.x.x" assim que a gente conecta (antes de perguntar qualquer coisa).
+ * Também mandamos "XMLTEXT vmix/version", que ele responde com "XMLTEXT OK x.x.x.x". Qualquer um dos dois
+ * confirma que é o vMix.
  */
 object VmixDiscovery {
 
-    suspend fun probe(
-        host: String,
-        port: Int = VmixClient.DEFAULT_PORT,
-        connectTimeoutMs: Int = 450,
-        readTimeoutMs: Int = 1000,
-    ): DiscoveredVmix? = withContext(Dispatchers.IO) {
+    enum class Kind { VMIX, OPEN, REFUSED, TIMEOUT, OTHER }
+
+    class Outcome(val kind: Kind, val host: String, val version: String = "", val detail: String = "")
+
+    /** Teste bloqueante de um endereço só. */
+    fun probeBlocking(host: String, port: Int, connectTimeoutMs: Int, readBudgetMs: Int): Outcome {
         val s = Socket()
         try {
-            s.tcpNoDelay = true
-            s.connect(InetSocketAddress(host, port), connectTimeoutMs)
-            s.soTimeout = readTimeoutMs
-            val out = s.getOutputStream()
-            out.write("XMLTEXT vmix/version\r\n".toByteArray(Charsets.UTF_8))
-            out.flush()
-            val line = readLineSimple(s.getInputStream())
-            if (line == null || !line.startsWith("XMLTEXT")) {
-                null
-            } else {
-                val version = line.removePrefix("XMLTEXT").trim().removePrefix("OK").trim()
-                DiscoveredVmix(host, version)
+            try {
+                s.tcpNoDelay = true
+                s.connect(InetSocketAddress(host, port), connectTimeoutMs)
+            } catch (e: SocketTimeoutException) {
+                return Outcome(Kind.TIMEOUT, host, detail = e.message ?: "")
+            } catch (e: ConnectException) {
+                val m = (e.message ?: "").lowercase()
+                val refused = m.contains("refused") || m.contains("econnrefused")
+                return Outcome(if (refused) Kind.REFUSED else Kind.OTHER, host, detail = e.message ?: "")
+            } catch (e: Exception) {
+                return Outcome(Kind.OTHER, host, detail = e.message ?: e.javaClass.simpleName)
             }
-        } catch (e: Exception) {
-            null
+
+            // a porta está aberta: vê se quem atende é o vMix
+            try {
+                val out = s.getOutputStream()
+                out.write("XMLTEXT vmix/version\r\n".toByteArray(Charsets.UTF_8))
+                out.flush()
+            } catch (_: Exception) {
+            }
+            val inp = s.getInputStream()
+            val deadline = System.nanoTime() + readBudgetMs * 1_000_000L
+            while (true) {
+                val remainMs = ((deadline - System.nanoTime()) / 1_000_000L).toInt()
+                if (remainMs <= 0) break
+                s.soTimeout = remainMs
+                val line: String? = try {
+                    readLineSimple(inp)
+                } catch (_: IOException) {
+                    null
+                }
+                if (line == null) break
+                val v = versionFromLine(line)
+                if (v != null) return Outcome(Kind.VMIX, host, v)
+            }
+            return Outcome(Kind.OPEN, host)
         } finally {
             try {
                 s.close()
@@ -51,30 +82,113 @@ object VmixDiscovery {
         }
     }
 
+    /** "VERSION OK 30.0.0.39" ou "XMLTEXT OK 30.0.0.39" -> "30.0.0.39". Outra coisa -> null. */
+    fun versionFromLine(line: String): String? {
+        val l = line.trim()
+        if (l.startsWith("VERSION OK")) return l.removePrefix("VERSION OK").trim()
+        if (l.startsWith("XMLTEXT OK")) return l.removePrefix("XMLTEXT OK").trim()
+        // "VERSION ER ..." / "XMLTEXT ER ..." também só existem no vMix
+        if (l.startsWith("VERSION ") || l.startsWith("XMLTEXT ")) return ""
+        return null
+    }
+
+    suspend fun probeDetailed(
+        host: String,
+        port: Int = VmixClient.DEFAULT_PORT,
+        connectTimeoutMs: Int = 900,
+        readBudgetMs: Int = 1500,
+    ): Outcome = withContext(Dispatchers.IO) { probeBlocking(host, port, connectTimeoutMs, readBudgetMs) }
+
+    suspend fun probe(
+        host: String,
+        port: Int = VmixClient.DEFAULT_PORT,
+        connectTimeoutMs: Int = 900,
+        readTimeoutMs: Int = 1500,
+    ): DiscoveredVmix? {
+        val o = probeDetailed(host, port, connectTimeoutMs, readTimeoutMs)
+        return if (o.kind == Kind.VMIX) DiscoveredVmix(host, o.version, true) else null
+    }
+
     /**
-     * Testa todos os [hosts] em paralelo. [onFound] é chamado (em série) a cada vMix achado.
+     * Testa todos os [hosts]. Primeira volta rápida; se nenhum vMix aparecer, uma segunda volta
+     * (mais paciente) só nos endereços que não responderam nada — roteador/Wi-Fi às vezes perde os primeiros
+     * pacotes quando muitos saem de uma vez.
+     *
+     * [onFound] é chamado (em série) a cada achado e é o último parâmetro para aceitar a sintaxe `scan(...) { }`.
      */
     suspend fun scan(
         hosts: List<String>,
         port: Int = VmixClient.DEFAULT_PORT,
-        concurrency: Int = 64,
+        concurrency: Int = 48,
+        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
+        log: (String) -> Unit = {},
         onFound: (DiscoveredVmix) -> Unit = {},
     ): List<DiscoveredVmix> = coroutineScope {
-        val gate = Semaphore(concurrency)
         val lock = Any()
-        val results = ArrayList<DiscoveredVmix>()
-        hosts.map { h ->
-            async {
-                val found = gate.withPermit { probe(h, port) }
-                if (found != null) {
-                    synchronized(lock) {
-                        results.add(found)
-                        onFound(found)
-                    }
+        val results = LinkedHashMap<String, DiscoveredVmix>()
+        val total = hosts.size
+        var done = 0
+
+        fun found(d: DiscoveredVmix) {
+            synchronized(lock) {
+                val old = results[d.host]
+                if (old == null || (!old.confirmed && d.confirmed)) {
+                    results[d.host] = d
+                    onFound(d)
                 }
             }
-        }.awaitAll()
-        synchronized(lock) { results.sortedBy { it.host } }
+        }
+
+        suspend fun pass(
+            list: List<String>,
+            conc: Int,
+            connectMs: Int,
+            readMs: Int,
+            budgetMs: Long,
+            countProgress: Boolean,
+        ): List<String> {
+            val gate = Semaphore(conc)
+            val timedOut = ArrayList<String>()
+            val deadline = System.nanoTime() + budgetMs * 1_000_000L
+            list.map { h ->
+                async {
+                    gate.withPermit {
+                        if (System.nanoTime() > deadline) {
+                            synchronized(lock) { timedOut.add(h) }
+                        } else {
+                            val o = probeDetailed(h, port, connectMs, readMs)
+                            when (o.kind) {
+                                Kind.VMIX -> found(DiscoveredVmix(h, o.version, true))
+                                Kind.OPEN -> found(DiscoveredVmix(h, "", false))
+                                Kind.TIMEOUT -> synchronized(lock) { timedOut.add(h) }
+                                else -> {}
+                            }
+                        }
+                    }
+                    if (countProgress) {
+                        val d = synchronized(lock) { ++done }
+                        onProgress(d, total)
+                    }
+                }
+            }.awaitAll()
+            return timedOut
+        }
+
+        val silent = pass(hosts, concurrency, 900, 1500, Long.MAX_VALUE / 4, true)
+        val anyConfirmed = synchronized(lock) { results.values.any { it.confirmed } }
+        if (!anyConfirmed && silent.isNotEmpty()) {
+            log("primeira volta sem vMix; segunda tentativa em ${silent.size} endereços que não responderam")
+            pass(silent, maxOf(4, concurrency / 3), 2000, 2000, 9000L, false)
+        }
+        synchronized(lock) {
+            results.values.sortedWith(compareBy({ !it.confirmed }, { ipKey(it.host) }))
+        }
+    }
+
+    private fun ipKey(ip: String): Long {
+        val p = ip.split('.').mapNotNull { it.trim().toIntOrNull() }
+        if (p.size != 4) return Long.MAX_VALUE
+        return (p[0].toLong() shl 24) or (p[1].toLong() shl 16) or (p[2].toLong() shl 8) or p[3].toLong()
     }
 
     /** Todos os IPs úteis da sub-rede de [ip]/[prefix] (menos o próprio [ip]). Redes gigantes viram /24. */
