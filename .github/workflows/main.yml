@@ -28,25 +28,57 @@ jobs:
       - name: Compilar versão lite (sem vídeo)
         id: lite
         shell: bash
-        run: gradle :app:assembleLiteRelease --stacktrace 2>&1 | tee build-lite.log
+        run: gradle :app:assembleLiteOmtOffRelease --stacktrace 2>&1 | tee build-lite.log
 
-      # 2) Versão completa, com o vídeo do Preview/PGM. Se falhar, a lite ainda é publicada.
-      - name: Compilar versão completa (com vídeo)
-        id: video
+      # 2) Decodificador do vídeo OMT (código nativo em C++, compilado com o NDK que já vem no GitHub). Se falhar, segue sem OMT.
+      - name: Compilar o decodificador OMT (nativo)
+        id: native
         continue-on-error: true
         shell: bash
-        run: gradle :app:assembleVideoRelease --stacktrace 2>&1 | tee build-video.log
+        run: bash tools/build_native.sh 2>&1 | tee build-native.log
+
+      # 3) Versão completa: vídeo SRT + OMT.
+      - name: Compilar versão completa (SRT + OMT)
+        id: omton
+        continue-on-error: true
+        shell: bash
+        run: gradle :app:assembleVideoOmtOnRelease --stacktrace 2>&1 | tee build-omton.log
+
+      # 4) Plano B: versão completa só com SRT (se a anterior não compilou).
+      - name: Compilar versão completa só com SRT (plano B)
+        id: omtoff
+        if: steps.omton.outcome != 'success'
+        continue-on-error: true
+        shell: bash
+        run: gradle :app:assembleVideoOmtOffRelease --stacktrace 2>&1 | tee build-omtoff.log
 
       - name: Juntar os APKs
         if: steps.lite.outcome == 'success'
         shell: bash
         run: |
           mkdir -p out
-          cp app/build/outputs/apk/lite/release/*.apk out/TF-vMix-Cut-lite.apk
-          if ls app/build/outputs/apk/video/release/*.apk >/dev/null 2>&1; then
-            cp app/build/outputs/apk/video/release/*.apk out/TF-vMix-Cut.apk
+          cp app/build/outputs/apk/liteOmtOff/release/*.apk out/TF-vMix-Cut-lite.apk
+          if [ "${{ steps.omton.outcome }}" = "success" ]; then
+            cp app/build/outputs/apk/videoOmtOn/release/*.apk out/TF-vMix-Cut.apk
+            if [ "${{ steps.native.outcome }}" = "success" ]; then
+              echo "Motores de vídeo nesta versão: SRT e OMT." > notes-engine.txt
+            else
+              echo "ATENÇÃO: o decodificador OMT NÃO compilou neste build, então esta versão só mostra vídeo por SRT. Veja a issue aberta no GitHub." > notes-engine.txt
+            fi
+          elif [ "${{ steps.omtoff.outcome }}" = "success" ]; then
+            cp app/build/outputs/apk/videoOmtOff/release/*.apk out/TF-vMix-Cut.apk
+            echo "ATENÇÃO: a versão com OMT não compilou neste build, então esta versão só mostra vídeo por SRT. Veja a issue aberta no GitHub." > notes-engine.txt
+          else
+            echo "ATENÇÃO: a versão completa não compilou neste build; só a lite (sem vídeo) foi gerada. Veja a issue aberta no GitHub." > notes-engine.txt
           fi
+          {
+            echo "**TF-vMix-Cut.apk** = versão completa (com vídeo do Preview e do PGM)."
+            echo "**TF-vMix-Cut-lite.apk** = versão sem vídeo (plano B)."
+            echo
+            cat notes-engine.txt
+          } > release-notes.md
           ls -la out
+          cat release-notes.md
 
       - name: Guardar APKs (artefato)
         if: steps.lite.outcome == 'success'
@@ -61,30 +93,29 @@ jobs:
         with:
           tag_name: build-${{ github.run_number }}
           name: TF vMix Cut - build ${{ github.run_number }}
-          body: |
-            **TF-vMix-Cut.apk** = versão completa (com vídeo do Preview e do PGM).
-            **TF-vMix-Cut-lite.apk** = versão sem vídeo (plano B).
-            Se só a lite aparecer aqui, a versão completa não compilou neste build: veja a issue aberta.
+          body_path: release-notes.md
           files: |
             out/TF-vMix-Cut.apk
             out/TF-vMix-Cut-lite.apk
 
       - name: Registrar erro em issue (para correção)
-        if: failure() || steps.video.outcome == 'failure'
+        if: failure() || steps.native.outcome == 'failure' || steps.omton.outcome == 'failure' || steps.omtoff.outcome == 'failure'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          touch build-lite.log build-video.log
+          touch build-lite.log build-native.log build-omton.log build-omtoff.log
           {
             echo "Build ${{ github.run_number }} (commit ${{ github.sha }})."
             echo
             echo "- Versão lite: ${{ steps.lite.outcome }}"
-            echo "- Versão com vídeo: ${{ steps.video.outcome }}"
+            echo "- Decodificador OMT (nativo): ${{ steps.native.outcome }}"
+            echo "- Versão completa SRT + OMT: ${{ steps.omton.outcome }}"
+            echo "- Plano B só SRT: ${{ steps.omtoff.outcome }}"
             echo
-            for f in build-lite.log build-video.log; do
+            for f in build-lite.log build-native.log build-omton.log build-omtoff.log; do
               echo "### Erros em $f"
               echo '```'
-              grep -nE "^e: |error:|What went wrong|Could not|Unresolved|FAILED|Execution failed|Caused by" "$f" | cut -c1-300 | head -40
+              grep -nE "^e: |error:|ERRO|What went wrong|Could not|Unresolved|FAILED|Execution failed|Caused by" "$f" | cut -c1-300 | head -40
               echo '```'
               echo
               echo "### Final de $f"
