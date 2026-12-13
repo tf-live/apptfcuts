@@ -48,6 +48,8 @@ import kotlinx.coroutines.delay
 @Composable
 fun DiagnosticsScreen(vm: MainViewModel) {
     val conn by vm.connection.collectAsStateWithLifecycle()
+    val satConn by vm.satConnection.collectAsStateWithLifecycle()
+    val probe by vm.probe.collectAsStateWithLifecycle()
     val info by vm.stateInfo.collectAsStateWithLifecycle()
     val state by vm.state.collectAsStateWithLifecycle()
     val tally by vm.tally.collectAsStateWithLifecycle()
@@ -57,12 +59,14 @@ fun DiagnosticsScreen(vm: MainViewModel) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val omt by vm.omt.collectAsStateWithLifecycle()
     var stats by remember { mutableStateOf(vm.client.statsLine()) }
+    var satStats by remember { mutableStateOf(vm.sat.statsLine()) }
     var note by remember { mutableStateOf("") }
     var videoLines by remember { mutableStateOf(OmtStatsRegistry.lines()) }
     LaunchedEffect(Unit) {
         while (true) {
             lines = vm.diag.snapshot()
             stats = vm.client.statsLine()
+            satStats = vm.sat.statsLine()
             videoLines = OmtStatsRegistry.lines()
             delay(700)
         }
@@ -81,6 +85,24 @@ fun DiagnosticsScreen(vm: MainViewModel) {
         info.failures > 0 -> "NÃO leu: o vMix respondeu, mas o texto não foi entendido (${info.lastError})"
         conn.state == ConnState.CONNECTED -> "ainda esperando a resposta do vMix"
         else -> "—"
+    }
+    val satText = when (satConn.state) {
+        ConnState.CONNECTED -> "Conectado em ${satConn.host}" + if (satConn.version.isNotBlank()) " (Companion ${satConn.version})" else ""
+        ConnState.CONNECTING -> "Conectando em ${satConn.host}…"
+        ConnState.RECONNECTING -> "Sem resposta de ${satConn.host} (tentando de novo)" +
+            if (satConn.message.isNotBlank()) ": ${satConn.message}" else ""
+        ConnState.IDLE -> if (settings.companionMode) "Desconectado" else "modo Companion desligado nos Ajustes"
+    }
+    val probeText = buildString {
+        if (probe.running) {
+            append("testando… (alguns segundos)")
+        } else if (probe.lines.isEmpty() && probe.conclusion.isEmpty()) {
+            append("ainda não rodou")
+        } else {
+            append("em ").append(probe.host)
+            for (l in probe.lines) append("\n  ").append(l)
+            if (probe.conclusion.isNotEmpty()) append("\n  => ").append(probe.conclusion)
+        }
     }
     val tallyText = if (tally.received) {
         "OK (PGM ${tally.program.joinToString(",").ifBlank { "-" }}, PRV ${tally.preview.joinToString(",").ifBlank { "-" }})"
@@ -117,10 +139,14 @@ fun DiagnosticsScreen(vm: MainViewModel) {
 
     fun report(): String {
         val sb = StringBuilder()
-        sb.append("TF vMix Cut 2.0 - diagnóstico\n")
+        sb.append("TF vMix Cut 2.1 - diagnóstico\n")
         sb.append("Aparelho: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
             .append(" / Android ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n")
-        sb.append("Conexão: ").append(connText).append('\n')
+        sb.append("Modo: ").append(if (settings.companionMode) "Companion (32 botões)" else "vMix direto").append('\n')
+        sb.append("Conexão com o Companion: ").append(satText).append('\n')
+        sb.append(satStats).append('\n')
+        sb.append("Conexão com a API do vMix: ").append(connText).append('\n')
+        sb.append("Teste da API do vMix: ").append(probeText).append('\n')
         sb.append("Lista de inputs: ").append(listText).append('\n')
         sb.append("Tally: ").append(tallyText).append('\n')
         sb.append(stats).append('\n')
@@ -150,7 +176,12 @@ fun DiagnosticsScreen(vm: MainViewModel) {
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Line("Conexão", connText, if (conn.state == ConnState.CONNECTED) TfColors.Ok else TfColors.Warn)
+            Line(
+                "Companion",
+                satText,
+                if (satConn.state == ConnState.CONNECTED) TfColors.Ok else if (settings.companionMode) TfColors.Warn else TfColors.TextDim,
+            )
+            Line("API do vMix", connText, if (conn.state == ConnState.CONNECTED) TfColors.Ok else TfColors.Warn)
             Line(
                 "Lista de inputs",
                 listText,
@@ -200,10 +231,12 @@ fun DiagnosticsScreen(vm: MainViewModel) {
                 modifier = Modifier.weight(1f).height(46.dp),
             ) { Text("Limpar") }
         }
+        OutlinedButton(
+            onClick = { vm.runApiProbe() },
+            enabled = !probe.running,
+            modifier = Modifier.fillMaxWidth().height(42.dp),
+        ) { Text(if (probe.running) "Testando a API do vMix…" else "Testar a API do vMix (porta 8099)") }
         if (note.isNotBlank()) Text(note, color = TfColors.Overlay, fontSize = 12.sp)
-
-        Text(stats, color = TfColors.TextDim, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
-        Text(videoText, color = TfColors.TextDim, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
 
         Box(
             Modifier
@@ -216,7 +249,19 @@ fun DiagnosticsScreen(vm: MainViewModel) {
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
                     .padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                if (probe.lines.isNotEmpty() || probe.conclusion.isNotEmpty()) {
+                    Text(
+                        "Teste da API do vMix: $probeText",
+                        color = TfColors.Text,
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                }
+                Text(satStats, color = TfColors.TextDim, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                Text(stats, color = TfColors.TextDim, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                Text(videoText, color = TfColors.TextDim, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
                 Text(
                     if (lines.isEmpty()) "(nada registrado ainda)" else lines.joinToString("\n"),
                     color = TfColors.Text,

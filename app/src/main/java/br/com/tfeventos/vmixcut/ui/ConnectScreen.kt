@@ -40,10 +40,14 @@ import br.com.tfeventos.vmixcut.core.ConnState
 /** Tela de conexão: procura o vMix na rede ou aceita o IP digitado. */
 @Composable
 fun ConnectScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
-    val conn by vm.connection.collectAsStateWithLifecycle()
+    val conn by vm.mainConnection.collectAsStateWithLifecycle()
     val scan by vm.scan.collectAsStateWithLifecycle()
+    val probe by vm.probe.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     var manual by remember { mutableStateOf(settings.lastHost) }
+    val companion = settings.companionMode
+    val what = if (companion) "Companion" else "vMix"
+    val port = if (companion) settings.companionPort else 8099
 
     Column(
         modifier
@@ -54,7 +58,8 @@ fun ConnectScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
     ) {
         Text("TF vMix Cut", color = TfColors.Text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
         Text(
-            "Controle do vMix pelo celular ou tablet, na mesma rede.",
+            if (companion) "Os 32 botões do Companion e o vídeo do vMix no celular ou tablet, na mesma rede."
+            else "Controle do vMix pelo celular ou tablet, na mesma rede.",
             color = TfColors.TextDim,
             fontSize = 14.sp,
         )
@@ -70,8 +75,12 @@ fun ConnectScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                         (if (conn.message.isNotBlank()) "\n(${conn.message})" else ""),
                 )
             ConnState.CONNECTED ->
-                StatusLine(TfColors.Ok, "Conectado em ${conn.host}")
+                StatusLine(TfColors.Ok, "Conectado em ${conn.host} ($what)")
             ConnState.IDLE -> {}
+        }
+        // o vMix aceita a conexão e a derruba: o teste automático da API explica o que está acontecendo
+        if (!companion && probe.conclusion.isNotBlank() && conn.state != ConnState.CONNECTED) {
+            Text(probe.conclusion, color = TfColors.Warn, fontSize = 12.sp)
         }
 
         // ---- busca automática
@@ -80,7 +89,7 @@ fun ConnectScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
             enabled = !scan.scanning,
             modifier = Modifier.fillMaxWidth().height(52.dp),
         ) {
-            Text(if (scan.scanning) "Procurando…" else "Buscar vMix na rede", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(if (scan.scanning) "Procurando…" else "Buscar $what na rede", fontSize = 16.sp, fontWeight = FontWeight.Bold)
         }
         if (scan.scanning && scan.total > 0) {
             val frac = (scan.done.toFloat() / scan.total.toFloat()).coerceIn(0f, 1f)
@@ -120,9 +129,9 @@ fun ConnectScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                     Text(f.host, color = TfColors.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     Text(
                         when {
-                            !f.confirmed -> "porta 8099 aberta (não confirmou ser vMix)"
-                            f.version.isNotBlank() -> "vMix ${f.version}"
-                            else -> "vMix"
+                            !f.confirmed -> "porta $port aberta (não confirmou ser $what)"
+                            f.version.isNotBlank() -> "$what ${f.version}"
+                            else -> what
                         },
                         color = TfColors.TextDim,
                         fontSize = 12.sp,
@@ -135,7 +144,11 @@ fun ConnectScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
         Spacer(Modifier.height(6.dp))
 
         // ---- IP digitado
-        Text("Ou digite o IP do computador com o vMix", color = TfColors.TextDim, fontSize = 13.sp)
+        Text(
+            if (companion) "Ou digite o IP do computador com o vMix e o Companion" else "Ou digite o IP do computador com o vMix",
+            color = TfColors.TextDim,
+            fontSize = 13.sp,
+        )
         OutlinedTextField(
             value = manual,
             onValueChange = { manual = it.trim() },
@@ -165,8 +178,15 @@ fun ConnectScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
 
         Spacer(Modifier.height(8.dp))
         Text(
-            "O vMix atende o app pela TCP API (porta 8099). O computador e este aparelho precisam " +
-                "estar na mesma rede, e o Firewall do Windows precisa deixar a porta 8099 passar.",
+            if (companion) {
+                "O Companion atende o app pela Satellite API (porta ${settings.companionPort}, conferida em Settings → " +
+                    "Protocols → Satellite do Companion). O computador e este aparelho precisam estar na mesma rede, " +
+                    "o Companion precisa escutar na rede (0.0.0.0) e o Firewall do Windows precisa deixar a porta " +
+                    "passar. Se o Companion estiver em outro computador, informe o IP dele em Ajustes → Controle."
+            } else {
+                "O vMix atende o app pela TCP API (porta 8099). O computador e este aparelho precisam " +
+                    "estar na mesma rede, e o Firewall do Windows precisa deixar a porta 8099 passar."
+            },
             color = TfColors.TextDim,
             fontSize = 12.sp,
         )

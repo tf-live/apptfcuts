@@ -91,11 +91,28 @@ class VmixClient(
         private const val MAX_FRAME_BYTES = 32 * 1024 * 1024
         private const val MAX_COMMAND_AGE_NS = 1_500_000_000L
         private const val MAX_XML_EXTRA = 64 * 1024
+
+        /** Uma conexão que mandou dados e durou isto (ou mais) é considerada saudável: a espera volta ao mínimo. */
+        private const val HEALTHY_SESSION_MS = 3000L
     }
 
     /** Sem nenhum dado do vMix por este tempo = conexão perdida. (Os testes usam um valor menor.) */
     @Volatile
     var stallTimeoutMs: Long = 8000L
+
+    /**
+     * Se o vMix abre a conexão e a derruba logo, sem dizer nada, várias vezes seguidas, o intervalo entre as
+     * tentativas cresce até este valor (em vez de ficar martelando a cada 0,3 s). (Os testes usam um valor menor.)
+     */
+    @Volatile
+    var maxQuickBackoffMs: Long = 8000L
+
+    /**
+     * Chamado uma vez quando o vMix fecha 3 conexões seguidas logo depois de abrir, sem mandar nenhum byte
+     * (host, porta, quantas vezes). O app usa para rodar o teste de diagnóstico da API.
+     */
+    @Volatile
+    var onQuickCloseStreak: ((String, Int, Int) -> Unit)? = null
 
     private class Cmd(val bytes: ByteArray, val atNs: Long = System.nanoTime())
 
@@ -138,6 +155,9 @@ class VmixClient(
     private val reconnects = AtomicInteger()
     private val actsTotal = AtomicLong()
 
+    /** Conexões que o vMix aceitou e fechou sem mandar nenhum byte. */
+    private val noDataSessions = AtomicInteger()
+
     @Volatile
     private var lastXmlBytes = 0
 
@@ -152,7 +172,8 @@ class VmixClient(
         return "conexão=${c.state} host=${c.host} vMix=${c.version.ifBlank { "?" }} | " +
             "XML ok=${xmlOkTotal.get()} falhas=${xmlFailTotal.get()} último=$lastXmlBytes bytes " +
             "via ${lastXmlSource.ifBlank { "-" }} ida/volta=$lastXmlRttMs ms | " +
-            "tally=${if (_tally.value.received) "sim" else "não"} | ACTS=${actsTotal.get()} | reconexões=${reconnects.get()}"
+            "tally=${if (_tally.value.received) "sim" else "não"} | ACTS=${actsTotal.get()} | reconexões=${reconnects.get()} | " +
+            "conexões sem nenhum dado=${noDataSessions.get()}"
     }
 
     // ------------------------------------------------------------------ conexão
@@ -202,17 +223,24 @@ class VmixClient(
         g: Int,
     ) {
         var backoff = 300L
+        // conexões seguidas que o vMix aceitou e fechou logo, sem mandar nenhum byte
+        var quick = 0
         while (isActive && generation.get() == g) {
             val s = Session(host, port, g, httpPort, pollMs, httpFallback)
             session = s
+            var openedAtNs = 0L
             try {
                 val t0 = System.nanoTime()
                 s.open()
-                log("TCP aberta em $host:$port (${(System.nanoTime() - t0) / 1_000_000} ms)")
-                backoff = 300L
-                publish(g, _connection.value.copy(state = ConnState.CONNECTED, host = host, message = ""))
+                openedAtNs = System.nanoTime()
+                if (quick < 3) log("TCP aberta em $host:$port (${(openedAtNs - t0) / 1_000_000} ms)")
                 s.sendInitial()
                 coroutineScope {
+                    // "conectado" só quando o vMix de fato mandou algo: porta aberta não prova que a API atende
+                    val up = launch {
+                        s.firstData.await()
+                        publish(g, _connection.value.copy(state = ConnState.CONNECTED, host = host, message = ""))
+                    }
                     val poller = launch {
                         while (true) {
                             s.requestXml()
@@ -232,9 +260,15 @@ class VmixClient(
                     }
                     try {
                         val reason = s.closed.await()
-                        log("sessão encerrada: $reason")
-                        publish(g, _connection.value.copy(state = ConnState.RECONNECTING, host = host, message = reason))
+                        if (s.gotData || quick < 3 || (quick + 1) % 10 == 0) log("sessão encerrada: $reason")
+                        val shown = if (!s.gotData && quick >= 1) {
+                            "o vMix fecha a conexão logo depois de abrir (${quick + 1} vezes seguidas)"
+                        } else {
+                            reason
+                        }
+                        publish(g, _connection.value.copy(state = ConnState.RECONNECTING, host = host, message = shown))
                     } finally {
+                        up.cancel()
                         poller.cancel()
                         watchdog.cancel()
                     }
@@ -251,8 +285,27 @@ class VmixClient(
             }
             if (!isActive || generation.get() != g) break
             reconnects.incrementAndGet()
+
+            // o que aconteceu com esta conexão decide quanto esperar para tentar de novo
+            val livedMs = if (openedAtNs == 0L) 0L else (System.nanoTime() - openedAtNs) / 1_000_000L
+            if (openedAtNs != 0L && !s.gotData) {
+                quick++
+                noDataSessions.incrementAndGet()
+                if (quick == 3) {
+                    log(
+                        "o vMix fechou 3 conexões seguidas logo depois de abrir, sem mandar nada: vou tentar com " +
+                            "intervalos maiores (até ${maxQuickBackoffMs / 1000} s) e rodar um teste da API",
+                    )
+                    onQuickCloseStreak?.invoke(host, port, quick)
+                } else if (quick > 3 && quick % 10 == 0) {
+                    log("o vMix continua fechando a conexão logo depois de abrir: $quick vezes seguidas")
+                }
+            } else if (s.gotData && livedMs >= HEALTHY_SESSION_MS) {
+                quick = 0
+                backoff = 300L
+            }
             delay(backoff)
-            backoff = minOf(backoff * 2, 2500L)
+            backoff = if (quick >= 3) minOf(backoff * 2, maxQuickBackoffMs) else minOf(backoff * 2, 2500L)
         }
     }
 
@@ -324,6 +377,12 @@ class VmixClient(
         /** Última vez que chegou QUALQUER byte do vMix (inclusive pedaços de um XML grande). */
         @Volatile
         var lastRxNs = System.nanoTime()
+
+        /** O vMix já mandou pelo menos um byte nesta conexão. */
+        @Volatile
+        var gotData = false
+
+        val firstData = CompletableDeferred<Unit>()
 
         /** Quando pedimos o XML que ainda não chegou (0 = nenhum pendente). */
         @Volatile
@@ -521,6 +580,10 @@ class VmixClient(
             while (true) {
                 val b = inp.read()
                 if (b < 0) return null
+                if (!gotData) {
+                    gotData = true
+                    firstData.complete(Unit)
+                }
                 if (b == '\n'.code) {
                     val bytes = buf.toByteArray()
                     var n = bytes.size

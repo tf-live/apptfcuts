@@ -34,8 +34,21 @@ object VmixDiscovery {
 
     class Outcome(val kind: Kind, val host: String, val version: String = "", val detail: String = "")
 
-    /** Teste bloqueante de um endereço só. */
-    fun probeBlocking(host: String, port: Int, connectTimeoutMs: Int, readBudgetMs: Int): Outcome {
+    private val HELLO_VMIX = "XMLTEXT vmix/version\r\n".toByteArray(Charsets.UTF_8)
+
+    /**
+     * Teste bloqueante de um endereço só. [hello] é o que mandamos ao conectar (null = não manda nada, para servidores
+     * que se apresentam sozinhos, como o Companion) e [identify] diz se uma linha recebida confirma o servidor
+     * (devolve a versão, ou null se a linha não é de quem procuramos).
+     */
+    fun probeBlocking(
+        host: String,
+        port: Int,
+        connectTimeoutMs: Int,
+        readBudgetMs: Int,
+        hello: ByteArray? = HELLO_VMIX,
+        identify: (String) -> String? = { versionFromLine(it) },
+    ): Outcome {
         val s = Socket()
         try {
             try {
@@ -51,12 +64,14 @@ object VmixDiscovery {
                 return Outcome(Kind.OTHER, host, detail = e.message ?: e.javaClass.simpleName)
             }
 
-            // a porta está aberta: vê se quem atende é o vMix
-            try {
-                val out = s.getOutputStream()
-                out.write("XMLTEXT vmix/version\r\n".toByteArray(Charsets.UTF_8))
-                out.flush()
-            } catch (_: Exception) {
+            // a porta está aberta: vê se quem atende é quem procuramos
+            if (hello != null) {
+                try {
+                    val out = s.getOutputStream()
+                    out.write(hello)
+                    out.flush()
+                } catch (_: Exception) {
+                }
             }
             val inp = s.getInputStream()
             val deadline = System.nanoTime() + readBudgetMs * 1_000_000L
@@ -70,7 +85,7 @@ object VmixDiscovery {
                     null
                 }
                 if (line == null) break
-                val v = versionFromLine(line)
+                val v = identify(line)
                 if (v != null) return Outcome(Kind.VMIX, host, v)
             }
             return Outcome(Kind.OPEN, host)
@@ -123,6 +138,23 @@ object VmixDiscovery {
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
         log: (String) -> Unit = {},
         onFound: (DiscoveredVmix) -> Unit = {},
+    ): List<DiscoveredVmix> = scanWith(vmixProber, hosts, port, concurrency, onProgress, log, onFound)
+
+    /** O teste de cada endereço para achar o vMix (porta 8099). */
+    val vmixProber: (String, Int, Int, Int) -> Outcome = { h, p, c, r -> probeBlocking(h, p, c, r) }
+
+    /**
+     * Igual a [scan], mas com o teste de cada endereço escolhido por [prober] (host, porta, tempo de conexão,
+     * tempo de leitura). É assim que a busca de Companion (porta 16622) reaproveita a mesma varredura.
+     */
+    suspend fun scanWith(
+        prober: (String, Int, Int, Int) -> Outcome,
+        hosts: List<String>,
+        port: Int,
+        concurrency: Int = 48,
+        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
+        log: (String) -> Unit = {},
+        onFound: (DiscoveredVmix) -> Unit = {},
     ): List<DiscoveredVmix> = coroutineScope {
         val lock = Any()
         val results = LinkedHashMap<String, DiscoveredVmix>()
@@ -156,7 +188,7 @@ object VmixDiscovery {
                         if (System.nanoTime() > deadline) {
                             synchronized(lock) { timedOut.add(h) }
                         } else {
-                            val o = probeDetailed(h, port, connectMs, readMs)
+                            val o = withContext(Dispatchers.IO) { prober(h, port, connectMs, readMs) }
                             when (o.kind) {
                                 Kind.VMIX -> found(DiscoveredVmix(h, o.version, true))
                                 Kind.OPEN -> found(DiscoveredVmix(h, "", false))
@@ -177,7 +209,7 @@ object VmixDiscovery {
         val silent = pass(hosts, concurrency, 900, 1500, Long.MAX_VALUE / 4, true)
         val anyConfirmed = synchronized(lock) { results.values.any { it.confirmed } }
         if (!anyConfirmed && silent.isNotEmpty()) {
-            log("primeira volta sem vMix; segunda tentativa em ${silent.size} endereços que não responderam")
+            log("primeira volta sem achado confirmado; segunda tentativa em ${silent.size} endereços que não responderam")
             pass(silent, maxOf(4, concurrency / 3), 2000, 2000, 9000L, false)
         }
         synchronized(lock) {

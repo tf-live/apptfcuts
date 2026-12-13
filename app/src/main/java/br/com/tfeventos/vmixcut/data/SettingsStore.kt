@@ -41,6 +41,17 @@ data class AppSettings(
     val omtPrvPort: Int = 0,
     /** Troca qual saída achada sozinha vira PGM e qual vira Preview. */
     val omtSwap: Boolean = false,
+    // ---- Companion ----
+    /** true = no lugar da lista de inputs, a tela mostra as 32 teclas do Companion (como um Stream Deck XL). */
+    val companionMode: Boolean = true,
+    /** IP do computador com o Companion; vazio = o mesmo computador do vMix. */
+    val companionHost: String = "",
+    /** Porta da Satellite API do Companion. */
+    val companionPort: Int = 16622,
+    /** Aparelho em pé: 4 colunas x 8 linhas (cada linha do Companion vira uma coluna). false = 8 x 4 pequeno. */
+    val companionTall: Boolean = true,
+    /** Identificador deste aparelho no Companion; é gerado uma vez e fica guardado. */
+    val satDeviceId: String = "",
 )
 
 class SettingsStore(context: Context) {
@@ -69,10 +80,21 @@ class SettingsStore(context: Context) {
         omtQuality = s.omtQuality.coerceIn(0, 3),
         omtPgmPort = if (s.omtPgmPort in 1..65535) s.omtPgmPort else 0,
         omtPrvPort = if (s.omtPrvPort in 1..65535) s.omtPrvPort else 0,
+        companionHost = s.companionHost.trim(),
+        companionPort = if (s.companionPort in 1..65535) s.companionPort else 16622,
     )
+
+    /** "tfvc-" + 8 caracteres: único por instalação, só letras e números (vai no protocolo do Companion). */
+    private fun newDeviceId(): String =
+        "tfvc-" + java.util.UUID.randomUUID().toString().replace("-", "").take(8)
 
     private fun load(): AppSettings {
         val d = AppSettings()
+        var deviceId = prefs.getString("satDeviceId", "") ?: ""
+        if (!deviceId.matches(Regex("[A-Za-z0-9-]{4,32}"))) {
+            deviceId = newDeviceId()
+            prefs.edit().putString("satDeviceId", deviceId).apply()
+        }
         return sanitize(
             AppSettings(
                 lastHost = prefs.getString("lastHost", d.lastHost) ?: d.lastHost,
@@ -94,6 +116,11 @@ class SettingsStore(context: Context) {
                 omtPgmPort = prefs.getInt("omtPgmPort", d.omtPgmPort),
                 omtPrvPort = prefs.getInt("omtPrvPort", d.omtPrvPort),
                 omtSwap = prefs.getBoolean("omtSwap", d.omtSwap),
+                companionMode = prefs.getBoolean("companionMode", d.companionMode),
+                companionHost = prefs.getString("companionHost", d.companionHost) ?: d.companionHost,
+                companionPort = prefs.getInt("companionPort", d.companionPort),
+                companionTall = prefs.getBoolean("companionTall", d.companionTall),
+                satDeviceId = deviceId,
             ),
         )
     }
@@ -119,6 +146,11 @@ class SettingsStore(context: Context) {
             .putInt("omtPgmPort", s.omtPgmPort)
             .putInt("omtPrvPort", s.omtPrvPort)
             .putBoolean("omtSwap", s.omtSwap)
+            .putBoolean("companionMode", s.companionMode)
+            .putString("companionHost", s.companionHost)
+            .putInt("companionPort", s.companionPort)
+            .putBoolean("companionTall", s.companionTall)
+            .putString("satDeviceId", s.satDeviceId)
             .apply()
     }
 }

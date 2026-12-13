@@ -50,11 +50,11 @@ fun MainScreen(vm: MainViewModel, applyImmersive: (Boolean) -> Unit) {
     val showConnect by vm.showConnect.collectAsStateWithLifecycle()
     val showSettings by vm.showSettings.collectAsStateWithLifecycle()
     val showDiagnostics by vm.showDiagnostics.collectAsStateWithLifecycle()
-    val conn by vm.connection.collectAsStateWithLifecycle()
+    val main by vm.mainConnection.collectAsStateWithLifecycle()
 
     LaunchedEffect(settings.immersive) { applyImmersive(settings.immersive) }
     BackHandler(enabled = showSettings) { vm.closeSettings() }
-    BackHandler(enabled = !showSettings && showConnect && conn.state == ConnState.CONNECTED) { vm.closeConnect() }
+    BackHandler(enabled = !showSettings && showConnect && main.state == ConnState.CONNECTED) { vm.closeConnect() }
     BackHandler(enabled = showDiagnostics) { vm.closeDiagnostics() }
 
     Box(Modifier.fillMaxSize().background(TfColors.Bg)) {
@@ -82,6 +82,8 @@ private fun SwitcherScreen(vm: MainViewModel) {
     val channel by vm.overlayChannel.collectAsStateWithLifecycle()
     val latency by vm.cutLatencyMs.collectAsStateWithLifecycle()
     val readInfo by vm.stateInfo.collectAsStateWithLifecycle()
+    val main by vm.mainConnection.collectAsStateWithLifecycle()
+    val satKeys by vm.satKeys.collectAsStateWithLifecycle()
     // Só é lido na hora de desenhar os medidores: não recompõe a tela a cada leitura de áudio
     val meters = vm.meters.collectAsStateWithLifecycle()
     val view = LocalView.current
@@ -90,9 +92,20 @@ private fun SwitcherScreen(vm: MainViewModel) {
     val prv = VmixLogic.previewNumber(state, tally)
     val pgmTitle = state.inputByNumber(pgm)?.label ?: ""
     val prvTitle = state.inputByNumber(prv)?.label ?: ""
+    val companion = settings.companionMode
+    // Modo Companion: a API do vMix é só um extra (REC/EXTERNAL/áudio); os botões vêm do Companion
+    val vmixOk = conn.state == ConnState.CONNECTED && readInfo.received
+    val showVmixExtras = !companion || vmixOk
+    val satConnected = main.state == ConnState.CONNECTED
+    val satHint = when (main.state) {
+        ConnState.CONNECTED ->
+            "Conectado ao Companion.\nEsperando as teclas…\nSe não aparecerem: no Companion, na aba Surfaces, " +
+                "confira se \"TF vMix Cut\" está numa página."
+        else -> "Sem conexão com o Companion" + (if (main.message.isNotBlank()) "\n${main.message}" else "")
+    }
     val connected = conn.state == ConnState.CONNECTED
     // Conectou, mas a lista de inputs não vem: diz o que está acontecendo em vez de "Nenhum input"
-    val readProblem = connected && !readInfo.received && readInfo.failures > 0
+    val readProblem = !companion && connected && !readInfo.received && readInfo.failures > 0
     val emptyHint = when {
         !connected -> "Sem conexão com o vMix"
         readProblem -> "Conectei no vMix, mas não consegui entender a lista de inputs que ele mandou.\nToque no aviso acima para ver o diagnóstico."
@@ -107,8 +120,9 @@ private fun SwitcherScreen(vm: MainViewModel) {
     // De onde vem o vídeo do PGM e do Preview: OMT (achado sozinho ou pela porta digitada) ou SRT (o vMix é o "Listener")
     val omt by vm.omt.collectAsStateWithLifecycle()
     val notice by vm.notice.collectAsStateWithLifecycle()
+    val vmixHost = settings.lastHost
     val videoOn = VideoSupport.AVAILABLE && settings.videoEnabled &&
-        conn.state != ConnState.IDLE && conn.host.isNotBlank()
+        main.state != ConnState.IDLE && vmixHost.isNotBlank()
     val omtMode = VideoSupport.omtAvailable() && settings.videoMode == VideoMode.OMT
     var pgmVideo: VideoSource? = null
     var prvVideo: VideoSource? = null
@@ -117,13 +131,13 @@ private fun SwitcherScreen(vm: MainViewModel) {
         if (omtMode) {
             val autoPgm = if (settings.omtSwap) omt.pick.prv else omt.pick.pgm
             val autoPrv = if (settings.omtSwap) omt.pick.pgm else omt.pick.prv
-            pgmVideo = omtSource("PGM", settings.omtPgmPort, autoPgm, conn.host, settings.omtQuality)
-            prvVideo = omtSource("PRV", settings.omtPrvPort, autoPrv, conn.host, settings.omtQuality)
+            pgmVideo = omtSource("PGM", settings.omtPgmPort, autoPgm, vmixHost, settings.omtQuality)
+            prvVideo = omtSource("PRV", settings.omtPrvPort, autoPrv, vmixHost, settings.omtQuality)
             videoHint = if (omt.searching || !omt.active) "procurando OMT…" else "OMT: saída não encontrada"
         } else {
             val latencyUs = settings.srtLatencyMs * 1000
-            pgmVideo = VideoSource.Srt("srt://${conn.host}:${settings.pgmSrtPort}?latency=$latencyUs")
-            prvVideo = VideoSource.Srt("srt://${conn.host}:${settings.prvSrtPort}?latency=$latencyUs")
+            pgmVideo = VideoSource.Srt("srt://$vmixHost:${settings.pgmSrtPort}?latency=$latencyUs")
+            prvVideo = VideoSource.Srt("srt://$vmixHost:${settings.prvSrtPort}?latency=$latencyUs")
         }
     }
 
@@ -153,12 +167,12 @@ private fun SwitcherScreen(vm: MainViewModel) {
 
         if (landscape) {
             val topH = 38.dp
-            val meterH = 24.dp
-            val paneH = ((maxHeight - topH - meterH - gap * 3) / 2).coerceAtLeast(40.dp)
+            val meterH = if (showVmixExtras) 24.dp else 0.dp
+            val paneH = ((maxHeight - topH - meterH - gap * (if (showVmixExtras) 3 else 2)) / 2).coerceAtLeast(40.dp)
             val leftW = minOf(paneH * (16f / 9f), maxWidth * 0.44f)
 
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
-                TopBar(conn, state, latency, true, { vm.openSettings() }, { vm.openConnect() })
+                TopBar(main, state, latency, true, companion, showVmixExtras, { vm.openSettings() }, { vm.openConnect() })
                 Row(
                     Modifier.weight(1f).fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(gap),
@@ -169,75 +183,101 @@ private fun SwitcherScreen(vm: MainViewModel) {
                     ) {
                         MonitorPane("PGM", TfColors.Pgm, pgmTitle, pgmVideo, videoHint, Modifier.fillMaxWidth())
                         MonitorPane("PRV", TfColors.Prv, prvTitle, prvVideo, videoHint, Modifier.fillMaxWidth())
-                        MasterMeters(meters, state.masterMuted, Modifier.fillMaxWidth().height(meterH))
+                        if (showVmixExtras) MasterMeters(meters, state.masterMuted, Modifier.fillMaxWidth().height(meterH))
                     }
                     Column(
                         Modifier.weight(1f).fillMaxHeight(),
                         verticalArrangement = Arrangement.spacedBy(gap),
                     ) {
-                        ControlsRow(
-                            mode, { vm.setMode(it) }, settings.fireOnDown, onCut, onAuto,
-                            Modifier.fillMaxWidth().height(52.dp),
-                        )
-                        if (mode == ControlMode.OVERLAY) {
-                            OverlayBar(
-                                state.overlays, channel, { vm.setOverlayChannel(it) },
-                                { vm.overlayOut() }, { vm.overlayAllOff() },
-                                Modifier.fillMaxWidth().height(40.dp),
+                        if (companion) {
+                            if (notice.isNotEmpty()) NoticeBanner(notice) { vm.dismissNotice() }
+                            CompanionGrid(
+                                keys = satKeys,
+                                connected = satConnected,
+                                tall = settings.companionTall,
+                                onPress = { k, d -> vm.satPress(k, d) },
+                                onBuzz = buzz,
+                                hint = satHint,
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                            )
+                        } else {
+                            ControlsRow(
+                                mode, { vm.setMode(it) }, settings.fireOnDown, onCut, onAuto,
+                                Modifier.fillMaxWidth().height(52.dp),
+                            )
+                            if (mode == ControlMode.OVERLAY) {
+                                OverlayBar(
+                                    state.overlays, channel, { vm.setOverlayChannel(it) },
+                                    { vm.overlayOut() }, { vm.overlayAllOff() },
+                                    Modifier.fillMaxWidth().height(40.dp),
+                                )
+                            }
+                            if (readProblem) ReadProblemBanner { vm.openDiagnostics() }
+                            if (notice.isNotEmpty()) NoticeBanner(notice) { vm.dismissNotice() }
+                            SwitcherGrid(
+                                inputs = inputs,
+                                pgm = pgm,
+                                prv = prv,
+                                overlays = state.overlays,
+                                highlightChannel = if (mode == ControlMode.OVERLAY) channel else null,
+                                meters = meters,
+                                showMeters = settings.inputMeters,
+                                fireOnDown = settings.fireOnDown,
+                                onTap = onTap,
+                                modifier = Modifier.weight(1f).fillMaxWidth().alpha(gridAlpha),
+                                emptyHint = emptyHint,
                             )
                         }
-                        if (readProblem) ReadProblemBanner { vm.openDiagnostics() }
-                        if (notice.isNotEmpty()) NoticeBanner(notice) { vm.dismissNotice() }
-                        SwitcherGrid(
-                            inputs = inputs,
-                            pgm = pgm,
-                            prv = prv,
-                            overlays = state.overlays,
-                            highlightChannel = if (mode == ControlMode.OVERLAY) channel else null,
-                            meters = meters,
-                            showMeters = settings.inputMeters,
-                            fireOnDown = settings.fireOnDown,
-                            onTap = onTap,
-                            modifier = Modifier.weight(1f).fillMaxWidth().alpha(gridAlpha),
-                            emptyHint = emptyHint,
-                        )
                     }
                 }
             }
         } else {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
-                TopBar(conn, state, latency, false, { vm.openSettings() }, { vm.openConnect() })
+                TopBar(main, state, latency, false, companion, showVmixExtras, { vm.openSettings() }, { vm.openConnect() })
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
                     MonitorPane("PRV", TfColors.Prv, prvTitle, prvVideo, videoHint, Modifier.weight(1f))
                     MonitorPane("PGM", TfColors.Pgm, pgmTitle, pgmVideo, videoHint, Modifier.weight(1f))
                 }
-                MasterMeters(meters, state.masterMuted, Modifier.fillMaxWidth().height(24.dp))
-                ControlsRow(
-                    mode, { vm.setMode(it) }, settings.fireOnDown, onCut, onAuto,
-                    Modifier.fillMaxWidth().height(54.dp),
-                )
-                if (mode == ControlMode.OVERLAY) {
-                    OverlayBar(
-                        state.overlays, channel, { vm.setOverlayChannel(it) },
-                        { vm.overlayOut() }, { vm.overlayAllOff() },
-                        Modifier.fillMaxWidth().height(42.dp),
+                if (showVmixExtras) MasterMeters(meters, state.masterMuted, Modifier.fillMaxWidth().height(24.dp))
+                if (companion) {
+                    if (notice.isNotEmpty()) NoticeBanner(notice) { vm.dismissNotice() }
+                    CompanionGrid(
+                        keys = satKeys,
+                        connected = satConnected,
+                        tall = settings.companionTall,
+                        onPress = { k, d -> vm.satPress(k, d) },
+                        onBuzz = buzz,
+                        hint = satHint,
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                    )
+                } else {
+                    ControlsRow(
+                        mode, { vm.setMode(it) }, settings.fireOnDown, onCut, onAuto,
+                        Modifier.fillMaxWidth().height(54.dp),
+                    )
+                    if (mode == ControlMode.OVERLAY) {
+                        OverlayBar(
+                            state.overlays, channel, { vm.setOverlayChannel(it) },
+                            { vm.overlayOut() }, { vm.overlayAllOff() },
+                            Modifier.fillMaxWidth().height(42.dp),
+                        )
+                    }
+                    if (readProblem) ReadProblemBanner { vm.openDiagnostics() }
+                    if (notice.isNotEmpty()) NoticeBanner(notice) { vm.dismissNotice() }
+                    SwitcherGrid(
+                        inputs = inputs,
+                        pgm = pgm,
+                        prv = prv,
+                        overlays = state.overlays,
+                        highlightChannel = if (mode == ControlMode.OVERLAY) channel else null,
+                        meters = meters,
+                        showMeters = settings.inputMeters,
+                        fireOnDown = settings.fireOnDown,
+                        onTap = onTap,
+                        modifier = Modifier.weight(1f).fillMaxWidth().alpha(gridAlpha),
+                        emptyHint = emptyHint,
                     )
                 }
-                if (readProblem) ReadProblemBanner { vm.openDiagnostics() }
-                if (notice.isNotEmpty()) NoticeBanner(notice) { vm.dismissNotice() }
-                SwitcherGrid(
-                    inputs = inputs,
-                    pgm = pgm,
-                    prv = prv,
-                    overlays = state.overlays,
-                    highlightChannel = if (mode == ControlMode.OVERLAY) channel else null,
-                    meters = meters,
-                    showMeters = settings.inputMeters,
-                    fireOnDown = settings.fireOnDown,
-                    onTap = onTap,
-                    modifier = Modifier.weight(1f).fillMaxWidth().alpha(gridAlpha),
-                    emptyHint = emptyHint,
-                )
             }
         }
     }
@@ -249,6 +289,8 @@ private fun TopBar(
     state: VmixState,
     latency: Long?,
     wide: Boolean,
+    companion: Boolean,
+    showChips: Boolean,
     onSettings: () -> Unit,
     onConnect: () -> Unit,
 ) {
@@ -259,9 +301,11 @@ private fun TopBar(
         ConnState.IDLE -> TfColors.Bad
     }
     val label = when (conn.state) {
-        ConnState.CONNECTED -> "${conn.host}  •  vMix ${state.version.ifBlank { conn.version }}"
+        ConnState.CONNECTED ->
+            if (companion) "${conn.host}  •  Companion ${conn.version}".trimEnd()
+            else "${conn.host}  •  vMix ${state.version.ifBlank { conn.version }}"
         ConnState.IDLE -> "Desconectado"
-        else -> "Reconectando em ${conn.host}…"
+        else -> if (companion) "Companion: reconectando em ${conn.host}…" else "Reconectando em ${conn.host}…"
     }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
@@ -288,13 +332,13 @@ private fun TopBar(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (wide) StatusChips(state)
-            if (latency != null) {
+            if (wide && showChips) StatusChips(state)
+            if (latency != null && !companion) {
                 Text("⏱ $latency ms", color = TfColors.TextDim, fontSize = 12.sp, maxLines = 1)
             }
             SquareButton("⚙", onSettings)
         }
-        if (!wide) StatusChips(state)
+        if (!wide && showChips) StatusChips(state)
     }
 }
 

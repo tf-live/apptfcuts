@@ -65,42 +65,61 @@ fun SettingsScreen(vm: MainViewModel) {
             )
         }
 
-        Section("Toque e corte")
-        SettingSwitch(
-            "Cortar ao encostar o dedo",
-            "Desligado: corta só quando o dedo solta a tela.",
-            s.fireOnDown,
-        ) { v -> vm.updateSettings { it.copy(fireOnDown = v) } }
-        SettingSwitch("Vibrar ao tocar", null, s.haptics) { v -> vm.updateSettings { it.copy(haptics = v) } }
-        Label("Duração do botão AUTO (fade)")
+        Section("Controle")
+        Label("O que aparece no lugar da lista de inputs")
         ChoiceRow(
-            listOf("0,25 s" to 250, "0,5 s" to 500, "1 s" to 1000, "2 s" to 2000),
-            s.fadeMs,
-        ) { v -> vm.updateSettings { it.copy(fadeMs = v) } }
+            listOf("Companion (32 botões)" to true, "vMix direto (inputs)" to false),
+            s.companionMode,
+        ) { v -> vm.updateSettings { it.copy(companionMode = v) } }
+        if (s.companionMode) {
+            CompanionSettings(vm, s)
+        } else {
+            Label(
+                "Modo direto: o app lê os inputs do vMix pela TCP API (porta 8099) e corta sozinho. " +
+                    "Se o vMix recusar a conexão, use o modo Companion.",
+            )
+        }
 
-        Section("Inputs")
-        SettingSwitch(
-            "Medidor de áudio em cada botão",
-            null,
-            s.inputMeters,
-        ) { v -> vm.updateSettings { it.copy(inputMeters = v) } }
-        SettingSwitch(
-            "Esconder inputs só de áudio",
-            "Microfones e arquivos de áudio saem da grade.",
-            s.hideAudioInputs,
-        ) { v -> vm.updateSettings { it.copy(hideAudioInputs = v) } }
-        SettingSwitch(
-            "Identificar inputs pelo GUID (avançado)",
-            "Use se você reordena os inputs no vMix com o evento rolando.",
-            s.useGuid,
-        ) { v -> vm.updateSettings { it.copy(useGuid = v) } }
+        Section(if (s.companionMode) "Toque" else "Toque e corte")
+        if (!s.companionMode) {
+            SettingSwitch(
+                "Cortar ao encostar o dedo",
+                "Desligado: corta só quando o dedo solta a tela.",
+                s.fireOnDown,
+            ) { v -> vm.updateSettings { it.copy(fireOnDown = v) } }
+        }
+        SettingSwitch("Vibrar ao tocar", null, s.haptics) { v -> vm.updateSettings { it.copy(haptics = v) } }
+        if (!s.companionMode) {
+            Label("Duração do botão AUTO (fade)")
+            ChoiceRow(
+                listOf("0,25 s" to 250, "0,5 s" to 500, "1 s" to 1000, "2 s" to 2000),
+                s.fadeMs,
+            ) { v -> vm.updateSettings { it.copy(fadeMs = v) } }
+
+            Section("Inputs")
+            SettingSwitch(
+                "Medidor de áudio em cada botão",
+                null,
+                s.inputMeters,
+            ) { v -> vm.updateSettings { it.copy(inputMeters = v) } }
+            SettingSwitch(
+                "Esconder inputs só de áudio",
+                "Microfones e arquivos de áudio saem da grade.",
+                s.hideAudioInputs,
+            ) { v -> vm.updateSettings { it.copy(hideAudioInputs = v) } }
+            SettingSwitch(
+                "Identificar inputs pelo GUID (avançado)",
+                "Use se você reordena os inputs no vMix com o evento rolando.",
+                s.useGuid,
+            ) { v -> vm.updateSettings { it.copy(useGuid = v) } }
+        }
 
         Section("Conexão")
-        Label("vMix: ${s.lastHost.ifBlank { "nenhum" }}")
+        Label((if (s.companionMode) "Computador: " else "vMix: ") + s.lastHost.ifBlank { "nenhum" })
         OutlinedButton(onClick = {
             vm.closeSettings()
             vm.openConnect()
-        }) { Text("Trocar de vMix / buscar na rede") }
+        }) { Text(if (s.companionMode) "Trocar de computador / buscar na rede" else "Trocar de vMix / buscar na rede") }
         Label("Intervalo de leitura do estado e do áudio (maior = rede mais leve; o app já aumenta sozinho se a rede ficar lenta)")
         ChoiceRow(
             listOf("100 ms" to 100, "200 ms" to 200, "500 ms" to 500, "1 s" to 1000),
@@ -146,7 +165,7 @@ fun SettingsScreen(vm: MainViewModel) {
         }
 
         Spacer(Modifier.height(10.dp))
-        Label("TF vMix Cut 2.0 • TF Eventos")
+        Label("TF vMix Cut 2.1 • TF Eventos")
         if (VideoSupport.omtAvailable()) {
             Label("OMT: decodificador libvmx © 2025 Open Media Transport Contributors (licença MIT).")
         }
@@ -307,5 +326,57 @@ private fun OmtVideoSettings(vm: MainViewModel, s: AppSettings) {
         "No vMix: Settings → Outputs → ligue o botão OMT no Output 1 (PGM) e no Output 2 (Preview). " +
             "Se não achar: libere no Firewall do Windows as portas TCP 6400–6600 e UDP 5353, e confira se o celular " +
             "está na mesma rede (sem 'isolamento de clientes' no roteador).",
+    )
+}
+
+@Composable
+private fun TextSetting(label: String, value: String, onValue: (String) -> Unit) {
+    var text by remember(value) { mutableStateOf(value) }
+    OutlinedTextField(
+        value = text,
+        onValueChange = { t ->
+            val clean = t.trim()
+            text = clean
+            onValue(clean)
+        },
+        label = { Text(label) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun CompanionSettings(vm: MainViewModel, s: AppSettings) {
+    val sat by vm.satConnection.collectAsStateWithLifecycle()
+    Label(
+        "As teclas, o que cada uma faz e as cores vêm do Companion (no computador). O app mostra a imagem de cada " +
+            "tecla e avisa o Companion quando o dedo encosta e quando solta.",
+    )
+    Label(
+        "Companion: " + when (sat.state) {
+            br.com.tfeventos.vmixcut.core.ConnState.CONNECTED -> "conectado" + if (sat.version.isNotBlank()) " (versão ${sat.version})" else ""
+            br.com.tfeventos.vmixcut.core.ConnState.IDLE -> "desligado"
+            else -> "sem conexão" + if (sat.message.isNotBlank()) "\n${sat.message}" else ""
+        },
+    )
+    TextSetting("IP do Companion (vazio = o mesmo computador do vMix)", s.companionHost) { v ->
+        vm.updateSettings { it.copy(companionHost = v) }
+    }
+    NumberField("Porta da Satellite API do Companion", s.companionPort, 1, 65535) { v ->
+        vm.updateSettings { it.copy(companionPort = v) }
+    }
+    SettingSwitch(
+        "Celular em pé: grade 4 × 8",
+        "Ligado: cada linha do Companion vira uma coluna, com teclas bem maiores. Desligado: 8 × 4 igual ao " +
+            "Companion, mas as teclas ficam pequenas. Deitado é sempre 8 × 4.",
+        s.companionTall,
+    ) { v -> vm.updateSettings { it.copy(companionTall = v) } }
+    OutlinedButton(onClick = { vm.reconnectCompanion() }) { Text("Reconectar ao Companion agora") }
+    Label(
+        "No Companion: confira a porta da Satellite API em Settings → Protocols → Satellite (padrão 16622) e deixe o " +
+            "Companion escutando na rede (interface 0.0.0.0, não só 127.0.0.1). No Firewall do Windows, libere essa " +
+            "porta (TCP). Depois, na aba Surfaces, o aparelho aparece como \"TF vMix Cut\": escolha a página que ele " +
+            "deve mostrar.",
     )
 }

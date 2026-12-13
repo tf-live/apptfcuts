@@ -1,15 +1,21 @@
 package br.com.tfeventos.vmixcut.ui
 
 import android.app.Application
+import android.os.Build
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import br.com.tfeventos.vmixcut.core.ConnState
+import br.com.tfeventos.vmixcut.core.ConnectionInfo
 import br.com.tfeventos.vmixcut.core.DiagLog
 import br.com.tfeventos.vmixcut.core.DiscoveredVmix
 import br.com.tfeventos.vmixcut.core.OmtFinder
+import br.com.tfeventos.vmixcut.core.SatelliteClient
+import br.com.tfeventos.vmixcut.core.SatelliteProbe
+import br.com.tfeventos.vmixcut.core.VmixApiProbe
 import br.com.tfeventos.vmixcut.core.VmixClient
 import br.com.tfeventos.vmixcut.core.VmixDiscovery
+import br.com.tfeventos.vmixcut.core.VmixHttp
 import br.com.tfeventos.vmixcut.core.VmixInput
 import br.com.tfeventos.vmixcut.data.AppSettings
 import br.com.tfeventos.vmixcut.data.SettingsStore
@@ -24,13 +30,24 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 enum class ControlMode { CUT, PREVIEW, OVERLAY }
+
+/** Resultado do teste da API do vMix (porta 8099), mostrado no Diagnóstico e na tela de conexão. */
+data class ProbeUi(
+    val running: Boolean = false,
+    val host: String = "",
+    val lines: List<String> = emptyList(),
+    val conclusion: String = "",
+)
 
 data class ScanUi(
     val scanning: Boolean = false,
@@ -63,6 +80,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val meters = client.meters
     val cutLatencyMs = client.cutLatencyMs
     val stateInfo = client.stateInfo
+
+    // ---- Companion: as 32 teclas (um "Stream Deck XL" virtual)
+    val sat = SatelliteClient(viewModelScope) { msg ->
+        Log.d("TFvMixCut", msg)
+        diag.add(msg)
+    }
+    val satKeys = sat.keys
+    val satConnection = sat.connection
+
+    /** A conexão que a tela mostra como principal: a do Companion no modo Companion; senão a do vMix. */
+    val mainConnection: StateFlow<ConnectionInfo> =
+        combine(client.connection, sat.connection, store.flow) { v, c, s -> if (s.companionMode) c else v }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, ConnectionInfo())
 
     private val _mode = MutableStateFlow(ControlMode.CUT)
     val mode: StateFlow<ControlMode> = _mode.asStateFlow()
@@ -97,13 +127,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _notice = MutableStateFlow("")
     val notice: StateFlow<String> = _notice.asStateFlow()
 
+    private val _probe = MutableStateFlow(ProbeUi())
+    val probe: StateFlow<ProbeUi> = _probe.asStateFlow()
+    private var probeJob: Job? = null
+
+    /** Para rodar o teste sozinho só uma vez por conexão (o vMix pode derrubar a conexão centenas de vezes). */
+    private var probedHost = ""
+
     private var scanJob: Job? = null
+    private var satRestartJob: Job? = null
     private var autoScanJob: Job? = null
     private var autoScanned = false
     private var started = false
 
     init {
         client.useGuid = store.value.useGuid
+        client.onQuickCloseStreak = { host, _, _ ->
+            if (probedHost != host) {
+                probedHost = host
+                viewModelScope.launch { runApiProbe(host) }
+            }
+        }
         VideoLog.sink = { diag.add(it) }
         diag.add("vídeo: SRT disponível=${VideoSupport.AVAILABLE}, OMT disponível=${VideoSupport.omtAvailable()}")
         // Se da última vez o app fechou de repente com o OMT ligado, volta para SRT e avisa
@@ -114,17 +158,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 "Para tentar o OMT de novo: Ajustes → Vídeo."
         }
         viewModelScope.launch {
-            client.connection.collect { c -> onConnectionChanged(c.state) }
+            mainConnection.collect { c -> onConnectionChanged(c.state) }
         }
     }
 
-    /** Liga a busca de saídas OMT só quando faz sentido (conectado ao vMix, vídeo ligado, modo OMT, tela na frente). */
+    /** Liga a busca de saídas OMT só quando faz sentido (conectando/conectado, vídeo ligado, modo OMT, tela na frente). */
     private fun updateOmtFinder() {
         val s = store.value
-        val c = client.connection.value
+        val c = mainConnection.value
         val want = started && VideoSupport.omtAvailable() && s.videoEnabled && s.videoMode == VideoMode.OMT &&
-            c.state != ConnState.IDLE && c.host.isNotBlank()
-        if (want) omtFinder.start(c.host) else omtFinder.stop()
+            c.state != ConnState.IDLE && s.lastHost.isNotBlank()
+        if (want) omtFinder.start(s.lastHost) else omtFinder.stop()
     }
 
     fun omtRescan() {
@@ -154,10 +198,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     autoScanJob = viewModelScope.launch {
                         delay(7000)
                         autoScanJob = null
-                        val now = client.connection.value.state
+                        val now = mainConnection.value.state
                         if (started && (now == ConnState.CONNECTING || now == ConnState.RECONNECTING)) {
                             autoScanned = true
-                            diag.add("sem conexão há 7 s: procurando o vMix na rede")
+                            diag.add("sem conexão há 7 s: procurando ${if (store.value.companionMode) "o Companion" else "o vMix"} na rede")
                             startScan()
                         }
                     }
@@ -191,6 +235,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         cancelScan()
         autoScanJob?.cancel()
         autoScanJob = null
+        sat.disconnect() // solta qualquer tecla apertada e avisa o Companion
         client.disconnect()
         binder.stop()
     }
@@ -206,6 +251,56 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (showConnectScreen) _showConnect.value = true
         diag.add("conectar em $h (leitura do estado a cada ${store.value.pollMs} ms)")
         client.connect(h, VmixClient.DEFAULT_PORT, store.value.pollMs.toLong())
+        startSatellite()
+    }
+
+    /** Liga (ou desliga) a conexão com o Companion, conforme os ajustes. */
+    private fun startSatellite() {
+        val s = store.value
+        val h = s.companionHost.ifBlank { s.lastHost }
+        if (!s.companionMode || h.isBlank()) {
+            sat.disconnect()
+            return
+        }
+        val model = Build.MODEL ?: ""
+        sat.connect(h, s.companionPort, s.satDeviceId, if (model.isBlank()) "TF vMix Cut" else "TF vMix Cut $model")
+    }
+
+    /** Testa a API do vMix (porta 8099 e 8088) e guarda o que viu. Pode ser chamado pelo botão do Diagnóstico. */
+    fun runApiProbe(host: String = "") {
+        val h = host.ifBlank { store.value.lastHost }.trim()
+        if (h.isEmpty()) {
+            _probe.value = ProbeUi(conclusion = "Ainda não há um computador escolhido: conecte primeiro.")
+            return
+        }
+        if (probeJob?.isActive == true) return
+        diag.add("teste da API: começando em $h (portas ${VmixClient.DEFAULT_PORT} e ${VmixHttp.DEFAULT_PORT})")
+        _probe.value = ProbeUi(running = true, host = h, lines = listOf("Testando a API do vMix em $h… (leva alguns segundos)"))
+        probeJob = viewModelScope.launch {
+            val report = withContext(Dispatchers.IO) {
+                try {
+                    VmixApiProbe.run(h, VmixClient.DEFAULT_PORT, VmixHttp.DEFAULT_PORT) { diag.add("teste da API: $it") }
+                } catch (e: Exception) {
+                    diag.add("teste da API: falhou: ${e.message}")
+                    null
+                }
+            }
+            _probe.value = if (report == null) {
+                ProbeUi(host = h, conclusion = "O teste não conseguiu rodar.")
+            } else {
+                ProbeUi(false, h, report.lines(), report.conclusion)
+            }
+        }
+    }
+
+    fun reconnectCompanion() {
+        diag.add("Companion: reconexão pedida")
+        startSatellite()
+    }
+
+    /** Dedo encostou ([down] = true) ou saiu da tecla [key] (0..31) do Companion. */
+    fun satPress(key: Int, down: Boolean) {
+        sat.press(key, down)
     }
 
     fun openConnect() {
@@ -214,12 +309,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun closeConnect() {
-        if (connection.value.state == ConnState.CONNECTED) _showConnect.value = false
+        if (mainConnection.value.state == ConnState.CONNECTED) _showConnect.value = false
     }
 
     fun startScan() {
         if (scanJob?.isActive == true) return
-        _scan.value = ScanUi(scanning = true, message = "Procurando o vMix na rede…")
+        val companion = store.value.companionMode
+        val port = if (companion) store.value.companionPort else VmixClient.DEFAULT_PORT
+        val what = if (companion) "o Companion" else "o vMix"
+        val prober = if (companion) SatelliteProbe.prober else VmixDiscovery.vmixProber
+        _scan.value = ScanUi(scanning = true, message = "Procurando $what na rede…")
         scanJob = viewModelScope.launch {
             val subnets = withContext(Dispatchers.IO) { LocalNetwork.subnets(getApplication<Application>()) }
             val networks = subnets.joinToString { "${it.ip}/${it.prefix}" }
@@ -232,17 +331,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             val hosts = subnets.flatMap { VmixDiscovery.subnetHosts(it.ip, it.prefix) }.distinct()
-            diag.add("busca: testando ${hosts.size} endereços na porta ${VmixClient.DEFAULT_PORT}")
-            _scan.value = ScanUi(scanning = true, message = "Procurando o vMix na rede…", total = hosts.size, networks = networks)
+            diag.add("busca: testando ${hosts.size} endereços na porta $port ($what)")
+            _scan.value = ScanUi(scanning = true, message = "Procurando $what na rede…", total = hosts.size, networks = networks)
             val t0 = System.nanoTime()
-            val result = VmixDiscovery.scan(
+            val result = VmixDiscovery.scanWith(
+                prober,
                 hosts,
-                VmixClient.DEFAULT_PORT,
+                port,
                 48,
                 onProgress = { done, total -> _scan.update { it.copy(done = done, total = total) } },
                 log = { diag.add("busca: $it") },
                 onFound = { f ->
-                    diag.add("busca: ${f.host} " + if (f.confirmed) "é o vMix ${f.version}" else "tem a porta aberta (não se identificou)")
+                    diag.add("busca: ${f.host} " + if (f.confirmed) "é ${if (companion) "o Companion" else "o vMix"} ${f.version}" else "tem a porta aberta (não se identificou)")
                     _scan.update { cur -> cur.copy(found = (cur.found.filterNot { it.host == f.host } + f).sortedBy { !it.confirmed }) }
                 },
             )
@@ -257,16 +357,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 networks = networks,
                 message = when {
                     result.isEmpty() ->
-                        "Nenhum vMix encontrado em $networks. Confira se o computador está na mesma rede e se o " +
-                            "Firewall do Windows deixa a porta 8099 passar. Você também pode digitar o IP abaixo."
+                        "Nada encontrado em $networks ($what, porta $port). Confira se o computador está na mesma rede e se o " +
+                            "Firewall do Windows deixa a porta $port passar" +
+                            (if (companion) " (e se a API Satellite está ligada no Companion)" else "") +
+                            ". Você também pode digitar o IP abaixo."
                     confirmed.isEmpty() ->
-                        "Achei endereços com a porta 8099 aberta, mas nenhum se identificou como vMix. Toque em um para tentar."
+                        "Achei endereços com a porta $port aberta, mas nenhum se identificou como ${what.removePrefix("o ")}. Toque em um para tentar."
                     else -> ""
                 },
             )
             // Um único candidato e ainda sem conexão: usa ele (vale também quando o IP salvo deixou de existir)
             val candidates = confirmed.ifEmpty { result }
-            val cur = client.connection.value
+            val cur = mainConnection.value
             if (candidates.size == 1 && cur.state != ConnState.CONNECTED) {
                 val only = candidates.first().host
                 if (store.value.lastHost.isBlank() || only != store.value.lastHost) {
@@ -316,6 +418,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         client.useGuid = after.useGuid
         if (before.videoMode != after.videoMode || before.videoEnabled != after.videoEnabled) updateOmtFinder()
         if (started) {
+            if (before.companionMode != after.companionMode || before.companionHost != after.companionHost ||
+                before.companionPort != after.companionPort
+            ) {
+                diag.add(
+                    "Companion: ajuste mudou (modo=${after.companionMode}, IP=${after.companionHost.ifBlank { "o mesmo do vMix" }}, " +
+                        "porta=${after.companionPort})",
+                )
+                // quem está digitando o IP/porta não pode derrubar e religar a conexão a cada letra
+                satRestartJob?.cancel()
+                satRestartJob = viewModelScope.launch {
+                    delay(800)
+                    startSatellite()
+                    updateOmtFinder()
+                }
+            }
             if (before.bindWifi != after.bindWifi) {
                 if (after.bindWifi) binder.start() else binder.stop()
             }
@@ -356,7 +473,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        client.onQuickCloseStreak = null
         omtFinder.stop()
+        sat.disconnect()
         client.disconnect()
         binder.stop()
         super.onCleared()
