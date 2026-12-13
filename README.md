@@ -1,8 +1,13 @@
 # TF vMix Cut
 
-App Android que funciona como um **painel estilo Stream Deck para o vMix**: acha o vMix na rede, lista os inputs,
-corta entre eles com um toque, mostra **Preview e PGM**, o **áudio**, ativa **overlays** e mostra o status de
-**REC, EXTERNAL, FULLSCREEN** (e STREAM).
+App Android que funciona como um **painel estilo Stream Deck para o vMix**. Tem dois jeitos de controlar:
+
+- **Modo Companion (padrão):** o app mostra as **32 teclas (8 × 4, como um Stream Deck XL) do Bitfocus Companion**,
+  com as imagens e cores que o Companion desenha. Tocou na tecla, o Companion faz o que você programou nela.
+- **Modo vMix direto:** o app acha o vMix na rede, lista os inputs e corta entre eles com um toque.
+
+Nos dois modos ele ainda mostra **Preview e PGM** (vídeo), o **áudio** e o status de **REC, EXTERNAL, FULLSCREEN**
+(e STREAM), quando o vMix deixa o app ler essas informações.
 
 Feito pela TF Eventos. Mesmo esquema do TF Instante Live: o APK sai pronto pelo GitHub Actions.
 
@@ -12,8 +17,9 @@ Feito pela TF Eventos. Mesmo esquema do TF Instante Live: o APK sai pronto pelo 
 
 | Recurso | Como |
 |---|---|
-| Achar o vMix | Varre a rede Wi-Fi/cabo procurando a porta 8099. Ou você digita o IP. Lembra do último e reconecta sozinho. |
-| Lista de inputs | Vem do próprio vMix (nomes e ordem). Botões se ajustam ao tamanho da tela, com paginação se não couber. |
+| 32 teclas do Companion | **Modo Companion** (⚙ → Controle): as teclas aparecem como no Companion e o toque (encostar e soltar) vai para ele. Em pé, as teclas ficam em **4 × 8** (cada linha do Companion vira uma coluna) para ficarem maiores; deitado é 8 × 4. |
+| Achar o computador | Varre a rede Wi-Fi/cabo procurando o Companion (porta 16622) ou o vMix (porta 8099). Ou você digita o IP. Lembra do último e reconecta sozinho. |
+| Lista de inputs (modo vMix direto) | Vem do próprio vMix (nomes e ordem). Botões se ajustam ao tamanho da tela, com paginação se não couber. |
 | Corte rápido | **CORTE**: tocou no input, foi para o PGM (`CutDirect`). Dispara no instante em que o dedo encosta. |
 | Preview | **PREVIEW**: toque põe o input no Preview. Botões **CUT** e **AUTO** (fade) fazem a troca. |
 | Overlays | **OVERLAY**: escolhe o canal (1 a 4) e toca no input para ligar/desligar. **TIRAR** e **LIMPAR**. |
@@ -34,14 +40,39 @@ Feito pela TF Eventos. Mesmo esquema do TF Instante Live: o APK sai pronto pelo 
 
 ---
 
+## 0. Preparar o Companion (modo Companion)
+
+O Companion (Bitfocus) roda no computador do vMix e já fala com o vMix. O app só mostra as teclas dele e avisa quando você
+encosta e solta o dedo. Para isso o app se apresenta ao Companion como um painel remoto de 32 teclas (a **Satellite API**).
+
+1. **Porta:** no Companion, confira em *Settings → Protocols → Satellite* (nas versões mais novas) a **Satellite Listen Port**,
+   padrão **16622** (TCP). É a mesma porta que o app usa (⚙ → Controle → Porta).
+2. **Rede:** o Companion precisa escutar na rede (interface **0.0.0.0**, e não só 127.0.0.1) na janelinha dele.
+3. **Firewall do Windows:** libere a **TCP 16622** (entrada) no computador do Companion.
+4. **No app:** ⚙ → **Controle** → **Companion (32 botões)** (já vem assim). Se o Companion estiver **no mesmo computador do
+   vMix**, não precisa digitar nada: o app usa o IP do vMix. Se estiver em outro computador, digite o IP dele em
+   ⚙ → Controle → **IP do Companion**.
+5. **No Companion:** na aba **Surfaces** vai aparecer um painel chamado **"TF vMix Cut …"** (com o modelo do celular).
+   Escolha a **página** que ele deve mostrar. As 32 teclas dessa página aparecem no app.
+
+Dica: monte no Companion uma página só para o celular, com os cortes (um botão por câmera/input), CUT, AUTO, overlays etc.
+O app mostra exatamente o que o Companion desenha, inclusive cores e o texto das teclas.
+
 ## 1. Preparar o vMix (uma vez só)
 
 Confira também no manual oficial do vMix 30 (em inglês): *SRT*, *Settings > Outputs* e *Web Controller*.
 
-**a) API de controle (obrigatório).** Deixe o **Web Controller ligado** (é o padrão): *Settings > Web Controller*.
-A TCP API usa a porta fixa **8099**, não dá para mudar.
+**a) API de controle (só para o modo vMix direto, e para REC/EXTERNAL/áudio).** Deixe o **Web Controller ligado**
+(é o padrão): *Settings > Web Controller*. A TCP API usa a porta fixa **8099**, não dá para mudar.
 Se você colocou senha no Web Controller e o app não conectar, teste deixar a senha em branco ou liberar as páginas
-da lista "sem login". A opção "Restrict access to LAN only" (ligada por padrão) não atrapalha, o app usa a rede local.
+da lista "sem login".
+
+> **Atenção à opção "Restrict access to LAN only"** (ligada por padrão): ela só deixa entrar aparelhos de rede local
+> **privada** (10.x.x.x, 172.16 a 172.31.x.x, 192.168.x.x). Se a sua rede usa outra faixa (por exemplo **172.167.x.x**, que
+> é pública), o vMix trata o celular como "internet": **aceita a conexão na porta 8099 e a derruba na hora**, sem
+> responder nada. O app mostra isso no **Diagnóstico → Testar a API do vMix**. Soluções: desligar essa opção no vMix
+> (*Settings > Web Controller*) ou trocar a rede para uma faixa privada (192.168.x.x ou 10.x.x.x). No modo Companion
+> o controle continua funcionando mesmo assim, porque quem fala com o vMix é o Companion, de dentro do computador.
 
 **b1) Vídeo por OMT (recomendado; precisa do vMix 29 ou mais novo).**
 *Settings > Outputs*: na linha do **Output 1** (fonte **Output**/PGM) ligue o botão **OMT**; na linha do **Output 2**
@@ -116,29 +147,37 @@ mandar para a Claudia corrigir. O fluxo compila em etapas separadas: (1) a **lit
 
 ## 3. Usando
 
-1. Abra o app. Ele procura o vMix na rede e lista os encontrados; toque no seu. Na primeira vez, se achar só um, conecta direto.
-   Não achou? Digite o IP do computador e toque em **Conectar**. O Android 17 ou mais novo pode pedir permissão
-   para acessar a rede local: **permita**.
-2. A tela principal:
-   - **Barra de cima:** bolinha de conexão, IP e versão do vMix (toque para trocar de vMix), tempo do último corte, **⚙**.
-   - **Etiquetas de status:** **REC**, **EXTERNAL**, **FULLSCREEN**, **STREAM** acendem quando ligados no vMix.
+1. Abra o app. Ele procura o Companion (ou o vMix, no modo direto) na rede e lista os encontrados; toque no seu. Na primeira
+   vez, se achar só um, conecta direto. Não achou? Digite o IP do computador e toque em **Conectar**. O Android 17 ou mais
+   novo pode pedir permissão para acessar a rede local: **permita**.
+2. A tela principal (modo Companion):
+   - **Barra de cima:** bolinha de conexão, IP e versão do Companion (toque para trocar de computador), **⚙**.
    - **PRV** (verde) e **PGM** (vermelho): o vídeo (versão completa) ou o nome do input.
-   - **ÁUDIO:** medidor estéreo do Master.
+   - **32 teclas:** exatamente as do Companion (imagem, cor, texto). Encostar manda "apertou", soltar manda "soltou".
+     Em pé são 4 colunas × 8 linhas; deitado, 8 × 4. Em ⚙ → Controle dá para deixar 8 × 4 também em pé.
+   - **REC / EXTERNAL / FULLSCREEN / STREAM e o áudio** só aparecem se o vMix deixar o app ler a API dele (veja a seção 1a).
+3. A tela principal (modo **vMix direto**):
+   - **Barra de cima:** bolinha de conexão, IP e versão do vMix, tempo do último corte, **⚙**.
+   - **Etiquetas de status** (**REC**, **EXTERNAL**, **FULLSCREEN**, **STREAM**) e o **medidor de áudio** do Master.
    - **CORTE / PREVIEW / OVERLAY:** o que o toque em um input faz. **CUT** e **AUTO** funcionam em qualquer modo.
    - **Grade de inputs:** borda **vermelha** = no PGM, **verde** = no Preview, **ciano com O1..O4** = em overlay.
-3. **Overlay:** escolha o modo OVERLAY, escolha o canal (1 a 4) e toque no input para ligar ou desligar naquele canal.
-   **TIRAR** tira o canal escolhido; **LIMPAR** desliga todos.
-4. **Ajustes (⚙):** cortar ao encostar ou ao soltar, vibração, duração do AUTO, esconder inputs só de áudio,
-   medidor em cada botão, intervalo de leitura, usar sempre a rede Wi-Fi (e Wi-Fi em baixo atraso), tela cheia,
-   **tipo de vídeo (OMT ou SRT)**, qualidade e portas do OMT, portas e atraso do SRT, e o **Diagnóstico** da conexão
-   (copiar/compartilhar, inclui o que o OMT achou e quantos quadros chegaram/foram mostrados).
-5. **Perdeu o vMix de vista?** Se ficar uns 7 s sem conexão, o app procura sozinho na rede e, se achar um único vMix
-   (por exemplo, o computador mudou de IP), passa a usar ele.
+   - **Overlay:** escolha o modo OVERLAY, o canal (1 a 4) e toque no input para ligar ou desligar naquele canal.
+     **TIRAR** tira o canal escolhido; **LIMPAR** desliga todos.
+4. **Ajustes (⚙):** modo de controle (Companion ou vMix direto), IP e porta do Companion, grade 4 × 8 em pé, vibração,
+   (modo direto: cortar ao encostar ou soltar, duração do AUTO, inputs de áudio, medidor em cada botão), intervalo de
+   leitura, usar sempre a rede Wi-Fi (e Wi-Fi em baixo atraso), tela cheia, **tipo de vídeo (OMT ou SRT)**, qualidade e
+   portas do OMT, portas e atraso do SRT, e o **Diagnóstico** (copiar/compartilhar; inclui a conexão com o Companion,
+   o **teste da API do vMix** e o que o OMT achou).
+5. **Perdeu o computador de vista?** Se ficar uns 7 s sem conexão, o app procura sozinho na rede e, se achar um único
+   Companion (ou vMix), por exemplo porque o computador mudou de IP, passa a usar ele.
 
 ## Problemas comuns
 
 | Sintoma | O que fazer |
 |---|---|
+| "Sem conexão com o Companion" | Companion aberto? Porta certa (padrão 16622, em *Settings → Protocols → Satellite* do Companion)? Companion escutando na rede (0.0.0.0) e Firewall do Windows liberando a **TCP 16622**? O IP é o do computador do Companion (⚙ → Controle → IP do Companion; vazio = o mesmo do vMix)? O Diagnóstico mostra o motivo exato. |
+| Conectou no Companion, mas as teclas não aparecem | Aba **Surfaces** do Companion: o painel **"TF vMix Cut …"** precisa estar numa **página** (escolha uma). Se mudou de celular, aparece outro painel. |
+| O vMix aceita a conexão e derruba na hora (Diagnóstico: "o vMix derruba a conexão sozinho") | É uma regra do vMix para este aparelho, não um defeito do app: desligue **"Restrict access to LAN only"** em *Settings > Web Controller* (veja a seção 1a; muito comum quando a rede é 172.167.x.x), confira senha e segurança reforçada. No modo Companion o controle funciona mesmo assim. |
 | "Nenhum vMix encontrado" | Mesma rede? Firewall do Windows liberando TCP 8099? A busca testa todos os endereços da rede (a barra mostra o andamento) e tenta de novo, com mais paciência, se nada responder. Digite o IP à mão se preciso. |
 | Conecta, mas "não consegui ler os inputs" | Toque no aviso vermelho (ou ⚙ → **Diagnóstico**) e use **Copiar** para mandar o registro. O app tenta ler pela TCP (porta 8099) e, se não vier, pela API web do vMix (porta 8088, Web Controller ligado). |
 | Conexão cai e volta | O app só derruba quando **nenhum byte** chega por 8 s e aumenta sozinho o intervalo de leitura se a rede estiver lenta. Se continuar, aumente o intervalo em ⚙ (500 ms ou 1 s) e veja o Diagnóstico. |
@@ -160,6 +199,8 @@ mandar para a Claudia corrigir. O fluxo compila em etapas separadas: (1) a **lit
 ```
 app/src/main/java/br/com/tfeventos/vmixcut/
   core/   cliente da TCP API, leitor do XML, descoberta na rede, tally, medidores   (Kotlin puro, testado)
+          + Companion: cliente da Satellite API (SatelliteClient), posição das 32 teclas (CompanionLayout)
+          + teste de diagnóstico da API do vMix (VmixApiProbe)
           + OMT: protocolo, receptor (OmtClient), sonda/varredura de portas e escolha PGM/Preview (OmtFinder)
   data/   ajustes salvos
   net/    redes locais e "usar sempre o Wi-Fi"
@@ -172,10 +213,12 @@ app/src/omtOff/  sem OMT (peças vazias para o resto compilar igual)
 tools/                    (no repositório só o build_native.sh é necessário; os scripts de teste abaixo ficam
                           com a Claudia, na máquina de desenvolvimento, e não precisam ser enviados)
   mock_vmix.py            vMix de mentira (TCP 8099) para testar sem o vMix
-  run_core_tests.sh       roda 150+ verificações do núcleo contra o vMix de mentira (e variações: sem saudação,
-                          XML grande/lento, tamanho contado errado, enxurrada de eventos, API web de reserva)
-                          e 95 verificações do OMT contra um remetente OMT de mentira (dados picados, lixo,
+  run_core_tests.sh       roda 200+ verificações do núcleo contra o vMix de mentira (e variações: sem saudação,
+                          XML grande/lento, tamanho contado errado, enxurrada de eventos, API web de reserva,
+                          vMix que derruba a conexão na hora, teste de diagnóstico da API),
+                          95 verificações do OMT contra um remetente OMT de mentira (dados picados, lixo,
                           quedas, quadro lento, varredura de portas, escolha PGM/Preview)
+                          e 120+ do cliente do Companion contra um Companion de mentira (TESTS=sat)
   run_native_test.sh      compila a ponte JNI do decodificador no computador (com um codec de mentira) e testa
                           de verdade o VmxDecoder.kt chamando o C++ (-Xcheck:jni)
   run_player_test.sh      ensaio de ponta a ponta do player OMT: remetente de mentira -> receptor -> player -> ponte
@@ -187,8 +230,8 @@ tools/                    (no repositório só o build_native.sh é necessário;
 ```
 
 - Os testes do núcleo precisam só de Java e do Gradle instalado: `tools/run_core_tests.sh`.
-  O resultado no último ajuste foi **153 verificações do núcleo, 95 do OMT, 27 da ponte JNI e 46 do player, todas
-  sem falhas**, incluindo 60 cortes seguidos sem perder nenhum (mediana de ~1 ms no computador local), reconexão
+  O resultado no último ajuste foi **202 verificações do núcleo, 95 do OMT, 122 do Companion, 27 da ponte JNI e
+  46 do player, todas sem falhas**, incluindo 60 cortes seguidos sem perder nenhum (mediana de ~1 ms no computador local), reconexão
   automática e leitura do XML em pedacinhos.
 - O leitor de XML (`MiniXml`) é feito à mão de propósito: roda igual no Android e no PC e aceita as esquisitices
   que o vMix pode trazer. O vMix se apresenta sozinho (`VERSION OK ...`) ao conectar; a busca na rede e o
@@ -196,6 +239,9 @@ tools/                    (no repositório só o build_native.sh é necessário;
 - As telas Compose, o vídeo SRT e o **C++ da libvmx para Android** **só são compilados de verdade no GitHub Actions**;
   a checagem local (`tools/check_ui_compile.sh`) confere o nosso código, não a API real das bibliotecas, e o teste
   da ponte nativa usa um codec de mentira (não decodifica vídeo de verdade).
+- O cliente do Companion só foi testado contra um Companion **de mentira** (que segue a documentação da Satellite API);
+  o teste com o Companion de verdade é o primeiro uso no evento. O Diagnóstico mostra a conversa (versão, teclas
+  recebidas, PING/PONG, erros) para ajustar rápido se algo diferir.
 - O OMT recebe só **vídeo** (sem áudio) e fala só o codec **VMX1** do vMix. Cada quadro novo substitui o anterior
   (nada fica na fila), então o atraso fica mínimo; se o decodificador não der conta, o app pula quadros em vez de atrasar.
 - Se o app fechar de repente com o OMT ligado, na próxima vez ele volta sozinho para SRT e avisa (trava de segurança).
