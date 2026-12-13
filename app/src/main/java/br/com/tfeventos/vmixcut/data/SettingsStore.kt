@@ -41,6 +41,8 @@ data class AppSettings(
     val omtPrvPort: Int = 0,
     /** Troca qual saída achada sozinha vira PGM e qual vira Preview. */
     val omtSwap: Boolean = false,
+    /** Toca o áudio do PGM no aparelho (SRT e OMT). O Preview nunca toca. */
+    val pgmAudio: Boolean = true,
     // ---- Companion ----
     /** true = no lugar da lista de inputs, a tela mostra as 32 teclas do Companion (como um Stream Deck XL). */
     val companionMode: Boolean = true,
@@ -116,6 +118,7 @@ class SettingsStore(context: Context) {
                 omtPgmPort = prefs.getInt("omtPgmPort", d.omtPgmPort),
                 omtPrvPort = prefs.getInt("omtPrvPort", d.omtPrvPort),
                 omtSwap = prefs.getBoolean("omtSwap", d.omtSwap),
+                pgmAudio = prefs.getBoolean("pgmAudio", d.pgmAudio),
                 companionMode = prefs.getBoolean("companionMode", d.companionMode),
                 companionHost = prefs.getString("companionHost", d.companionHost) ?: d.companionHost,
                 companionPort = prefs.getInt("companionPort", d.companionPort),
@@ -146,6 +149,7 @@ class SettingsStore(context: Context) {
             .putInt("omtPgmPort", s.omtPgmPort)
             .putInt("omtPrvPort", s.omtPrvPort)
             .putBoolean("omtSwap", s.omtSwap)
+            .putBoolean("pgmAudio", s.pgmAudio)
             .putBoolean("companionMode", s.companionMode)
             .putString("companionHost", s.companionHost)
             .putInt("companionPort", s.companionPort)

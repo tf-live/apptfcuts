@@ -52,6 +52,12 @@ class OmtClient(
         /** O que o remetente disse de si (OMTInfo). */
         val sender: String = "",
         val reconnects: Int = 0,
+        /** Quadros de áudio recebidos (só conta quando o áudio foi pedido). */
+        val audioFrames: Long = 0,
+        val audioRate: Int = 0,
+        val audioChannels: Int = 0,
+        /** Quadros de áudio que o app não soube tocar (formato estranho). */
+        val audioBad: Long = 0,
     )
 
     // Ajustes que os testes encurtam
@@ -76,6 +82,8 @@ class OmtClient(
     @Volatile private var wantPreview = true
     @Volatile private var wantQuality = OmtQuality.DEFAULT
     @Volatile private var sink: (OmtVideoFrame) -> Unit = {}
+    @Volatile private var wantAudio = false
+    @Volatile private var audioSink: ((OmtAudioFrame) -> Unit)? = null
 
     private val queue = ArrayBlockingQueue<OmtVideoFrame>(1)
 
@@ -90,6 +98,10 @@ class OmtClient(
     @Volatile private var fps = 0f
     @Volatile private var sender = ""
     @Volatile private var reconnects = 0
+    @Volatile private var audioIn = 0L
+    @Volatile private var audioBad = 0L
+    @Volatile private var audioRate = 0
+    @Volatile private var audioChannels = 0
     @Volatile private var lastFrameNs = 0L
     @Volatile private var lastRxNs = 0L
     @Volatile private var state = State.IDLE
@@ -105,14 +117,28 @@ class OmtClient(
 
     // ============================================================ controle
 
-    /** Começa (ou recomeça) a receber de [host]:[port]. [preview] = só a miniatura de 1/8. */
-    fun start(host: String, port: Int, preview: Boolean, quality: OmtQuality, sink: (OmtVideoFrame) -> Unit) {
+    /**
+     * Começa (ou recomeça) a receber de [host]:[port]. [preview] = só a miniatura de 1/8.
+     * [audioSink] recebe os quadros de áudio (na thread da rede: tem que ser rápido e nunca esperar); eles só são
+     * pedidos ao remetente se [audio] for true (e podem ser ligados e desligados depois com [setAudio]).
+     */
+    fun start(
+        host: String,
+        port: Int,
+        preview: Boolean,
+        quality: OmtQuality,
+        audioSink: ((OmtAudioFrame) -> Unit)? = null,
+        audio: Boolean = false,
+        sink: (OmtVideoFrame) -> Unit,
+    ) {
         synchronized(lifeLock) {
             stopLocked()
             this.host = host
             this.port = port
             this.wantPreview = preview
             this.wantQuality = quality
+            this.audioSink = audioSink
+            this.wantAudio = audio && audioSink != null
             this.sink = sink
             resetCounters()
             queue.clear()
@@ -138,12 +164,25 @@ class OmtClient(
         sendAsync(OmtProtocol.controlFrame(OmtProtocol.qualityCommand(q)))
     }
 
+    /** Liga ou desliga o áudio sem derrubar a conexão (precisa ter passado um audioSink no [start]). */
+    fun setAudio(on: Boolean) {
+        val effective = on && audioSink != null
+        if (effective == wantAudio) return
+        wantAudio = effective
+        sendAsync(OmtProtocol.controlFrame(if (effective) OmtProtocol.SUBSCRIBE_AUDIO else OmtProtocol.UNSUBSCRIBE_AUDIO))
+    }
+
     /** Uma linha com tudo, para o Diagnóstico. */
     fun statsLine(): String {
         val s = _status.value
         return "$label ${s.state} ${host}:${port} | ${s.message} | quadros=${s.frames} entregues=${s.delivered} " +
             "descartados=${s.dropped} bytes=${s.bytes} ${s.width}x${s.height}${if (s.preview) " (miniatura)" else ""} " +
-            "${"%.1f".format(s.fps)} q/s reconexões=${s.reconnects}${if (s.sender.isNotEmpty()) " | ${s.sender}" else ""}"
+            "${"%.1f".format(s.fps)} q/s reconexões=${s.reconnects}${if (s.sender.isNotEmpty()) " | ${s.sender}" else ""}" +
+            (if (wantAudio || s.audioFrames > 0) {
+                " | áudio recebido=${s.audioFrames}" +
+                    (if (s.audioRate > 0) " ${s.audioRate} Hz ${s.audioChannels} canais" else "") +
+                    (if (s.audioBad > 0) " ruins=${s.audioBad}" else "")
+            } else "")
     }
 
     private fun stopLocked() {
@@ -169,6 +208,7 @@ class OmtClient(
     private fun resetCounters() {
         framesIn = 0; delivered = 0; dropped = 0; bytesIn = 0
         lastW = 0; lastH = 0; lastPreview = false; fps = 0f; sender = ""; reconnects = 0
+        audioIn = 0; audioBad = 0; audioRate = 0; audioChannels = 0
         lastFrameNs = 0; lastRxNs = 0
         lastPublishNs = 0; fpsStartNs = 0; fpsFrames = 0
         lastErr = ""; lastErrNs = 0; errRepeats = 0
@@ -215,6 +255,7 @@ class OmtClient(
             out.write(OmtProtocol.controlFrame(if (wantPreview) OmtProtocol.PREVIEW_ON else OmtProtocol.PREVIEW_OFF))
             out.write(OmtProtocol.controlFrame(OmtProtocol.SUBSCRIBE_VIDEO))
             out.write(OmtProtocol.controlFrame(OmtProtocol.qualityCommand(wantQuality)))
+            if (wantAudio) out.write(OmtProtocol.controlFrame(OmtProtocol.SUBSCRIBE_AUDIO))
             out.flush()
         }
     }
@@ -275,6 +316,7 @@ class OmtClient(
         val inp = s.getInputStream()
         val hdr = ByteArray(OmtProtocol.HEADER_LEN)
         val ext = ByteArray(OmtProtocol.VIDEO_EXT_LEN)
+        val aext = ByteArray(OmtProtocol.AUDIO_EXT_LEN)
         var scratch = ByteArray(0)
         while (alive(g)) {
             readFully(g, inp, hdr, 0, hdr.size)
@@ -298,7 +340,20 @@ class OmtClient(
                         skip(g, inp, h.dataLength)
                     }
                 }
-                else -> skip(g, inp, h.dataLength) // áudio: não pedimos, mas se vier, ignora
+                OmtProtocol.TYPE_AUDIO -> {
+                    val asink = audioSink
+                    if (!wantAudio || asink == null) {
+                        // áudio que não pedimos (ou que acabamos de desligar): descarta sem ler para a memória
+                        skip(g, inp, h.dataLength)
+                    } else {
+                        readFully(g, inp, aext, 0, aext.size)
+                        val bodyLen = h.dataLength - OmtProtocol.AUDIO_EXT_LEN
+                        val body = ByteArray(bodyLen)
+                        readFully(g, inp, body, 0, bodyLen)
+                        onAudio(asink, h, aext, body, bodyLen - h.metadataLength)
+                    }
+                }
+                else -> skip(g, inp, h.dataLength)
             }
         }
     }
@@ -339,6 +394,32 @@ class OmtClient(
         } else {
             publish(false)
         }
+    }
+
+    /** Áudio com problema nunca derruba a conexão (o vídeo é mais importante): só conta e avisa uma vez. */
+    private fun onAudio(asink: (OmtAudioFrame) -> Unit, h: OmtHeader, ext: ByteArray, body: ByteArray, payloadLen: Int) {
+        val f = OmtAudio.parse(h, ext, body, payloadLen)
+        val bad = OmtAudio.problem(f)
+        if (bad != null) {
+            audioBad++
+            if (audioBad == 1L || audioBad % 500 == 0L) log("[$label] áudio ignorado: $bad (#$audioBad)")
+            return
+        }
+        if (audioIn == 0L) {
+            log("[$label] áudio: ${f.sampleRate} Hz, ${f.channels} canais (ativos=0x${Integer.toHexString(f.activeChannels)}), " +
+                "${f.samplesPerChannel} amostras por quadro, ${f.planes} blocos nos dados")
+        }
+        audioIn++
+        audioRate = f.sampleRate
+        audioChannels = f.channels
+        try {
+            asink(f)
+        } catch (t: Throwable) {
+            if (audioIn == 1L || audioIn % 500 == 0L) {
+                log("[$label] erro ao tratar o áudio: ${t.javaClass.simpleName}: ${t.message}")
+            }
+        }
+        publish(false)
     }
 
     private fun onMetadata(xml: String) {
@@ -454,6 +535,10 @@ class OmtClient(
             fps = fps,
             sender = sender,
             reconnects = reconnects,
+            audioFrames = audioIn,
+            audioRate = audioRate,
+            audioChannels = audioChannels,
+            audioBad = audioBad,
         )
     }
 

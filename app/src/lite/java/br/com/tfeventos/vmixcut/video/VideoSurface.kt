@@ -18,6 +18,7 @@ fun VideoSurface(
     source: VideoSource?,
     modifier: Modifier = Modifier,
     onStatus: (String) -> Unit = {},
+    audio: Boolean = false,
 ) {
     // nada a desenhar
 }

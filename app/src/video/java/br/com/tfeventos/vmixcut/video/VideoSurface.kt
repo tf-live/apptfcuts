@@ -3,6 +3,7 @@ package br.com.tfeventos.vmixcut.video
 import android.view.SurfaceView
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -22,17 +23,19 @@ object VideoSupport {
 /**
  * Mostra o vídeo de [source] (SRT ou OMT). Com [source] nulo não faz nada.
  * [onStatus] recebe "ao vivo" ou um texto do que está acontecendo ("conectando…", "sem sinal…").
+ * [audio] = toca também o som deste quadro (muda na hora, sem recriar o vídeo).
  */
 @Composable
 fun VideoSurface(
     source: VideoSource?,
     modifier: Modifier = Modifier,
     onStatus: (String) -> Unit = {},
+    audio: Boolean = false,
 ) {
     when (source) {
         null -> Unit
-        is VideoSource.Srt -> SrtSurface(source.url, modifier, onStatus)
-        is VideoSource.Omt -> OmtSurface(source, modifier, onStatus)
+        is VideoSource.Srt -> SrtSurface(source.url, modifier, onStatus, audio)
+        is VideoSource.Omt -> OmtSurface(source, modifier, onStatus, audio)
     }
 }
 
@@ -41,12 +44,14 @@ private fun SrtSurface(
     url: String,
     modifier: Modifier,
     onStatus: (String) -> Unit,
+    audio: Boolean,
 ) {
     val context = LocalContext.current
     val statusCallback by rememberUpdatedState(onStatus)
     // key(url): se o endereço mudar, recria tudo (nova SurfaceView + novo player)
     key(url) {
-        val holder = remember { SrtVideoPlayer(context, url) { statusCallback(it) } }
+        val holder = remember { SrtVideoPlayer(context, url, audio) { statusCallback(it) } }
+        LaunchedEffect(audio) { holder.setAudio(audio) }
         DisposableEffect(Unit) {
             onDispose { holder.release() }
         }

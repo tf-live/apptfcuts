@@ -1,7 +1,7 @@
 package br.com.tfeventos.vmixcut.core
 
 /**
- * OMT (Open Media Transport): só a parte de RECEBER vídeo.
+ * OMT (Open Media Transport): só a parte de RECEBER vídeo (e, se pedido, o áudio: ver OmtAudio.kt).
  *
  * O formato dos quadros foi conferido no PROTOCOL.md e no código de referência do projeto
  * (libomtnet, licença MIT, openmediatransport.org). Tudo em little-endian.
@@ -79,6 +79,9 @@ object OmtProtocol {
     // Comandos fixos: o remetente compara o TEXTO EXATO (não lê como XML), então nada de mexer nos espaços.
     const val SUBSCRIBE_VIDEO = "<OMTSubscribe Video=\"true\" />"
     const val SUBSCRIBE_METADATA = "<OMTSubscribe Metadata=\"true\" />"
+    const val SUBSCRIBE_AUDIO = "<OMTSubscribe Audio=\"true\" />"
+    /** Parar de receber o áudio (o remetente que não conhecer este texto simplesmente ignora; o app já descarta). */
+    const val UNSUBSCRIBE_AUDIO = "<OMTSubscribe Audio=\"false\" />"
     const val PREVIEW_ON = "<OMTSettings Preview=\"true\" />"
     const val PREVIEW_OFF = "<OMTSettings Preview=\"false\" />"
 

@@ -10,6 +10,7 @@ fun OmtSurface(
     source: VideoSource.Omt,
     modifier: Modifier = Modifier,
     onStatus: (String) -> Unit = {},
+    audio: Boolean = false,
 ) {
     LaunchedEffect(source) { onStatus("OMT não está nesta versão do app") }
 }

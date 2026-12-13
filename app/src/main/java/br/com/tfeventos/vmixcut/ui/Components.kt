@@ -80,9 +80,26 @@ fun StatusChip(text: String, active: Boolean, color: Color) {
     }
 }
 
-/** Rec, External, Fullscreen, Stream (e FTB quando ativo): aceso = ligado no vMix. */
+/**
+ * Rec, External, Fullscreen, Stream (e FTB quando ativo): aceso = ligado no vMix.
+ * [compact] = em duas linhas, para caber numa faixa estreita.
+ */
 @Composable
-fun StatusChips(state: VmixState, modifier: Modifier = Modifier) {
+fun StatusChips(state: VmixState, modifier: Modifier = Modifier, compact: Boolean = false) {
+    if (compact) {
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                StatusChip("● REC", state.recording, TfColors.Rec)
+                StatusChip("EXTERNAL", state.external, TfColors.Ext)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                StatusChip("FULLSCREEN", state.fullscreen, TfColors.Full)
+                StatusChip("STREAM", state.streaming, TfColors.Stream)
+                if (state.fadeToBlack) StatusChip("FTB", true, TfColors.Warn)
+            }
+        }
+        return
+    }
     Row(
         modifier,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -97,16 +114,33 @@ fun StatusChips(state: VmixState, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun SquareButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun SquareButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, size: Dp = 36.dp) {
     Box(
         modifier
-            .size(36.dp)
+            .size(size)
             .clip(RoundedCornerShape(9.dp))
             .background(TfColors.Button)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Text(text, color = TfColors.Text, fontSize = 18.sp)
+    }
+}
+
+/** Liga e desliga o som do PGM: alto-falante com anel verde = tocando; cortado e apagado = mudo. */
+@Composable
+fun AudioButton(on: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier, size: Dp = 40.dp) {
+    val shape = RoundedCornerShape(9.dp)
+    Box(
+        modifier
+            .size(size)
+            .clip(shape)
+            .background(if (on) TfColors.Button else TfColors.Button.copy(alpha = 0.5f))
+            .border(2.dp, if (on) TfColors.Ok else Color.Transparent, shape)
+            .clickable(onClick = onToggle),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(if (on) "🔊" else "🔇", color = TfColors.Text, fontSize = 18.sp)
     }
 }
 
@@ -159,6 +193,7 @@ fun MonitorPane(
     video: VideoSource?,
     hint: String,
     modifier: Modifier = Modifier,
+    audio: Boolean = false,
 ) {
     var videoStatus by remember(video) { mutableStateOf("") }
     val hasVideo = video != null && VideoSupport.AVAILABLE
@@ -173,7 +208,7 @@ fun MonitorPane(
             .border(3.dp, color, shape),
     ) {
         if (hasVideo) {
-            VideoSurface(source = video, modifier = Modifier.fillMaxSize(), onStatus = { videoStatus = it })
+            VideoSurface(source = video, modifier = Modifier.fillMaxSize(), onStatus = { videoStatus = it }, audio = audio)
         }
         if (!live) {
             Column(

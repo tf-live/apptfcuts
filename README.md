@@ -6,8 +6,9 @@ App Android que funciona como um **painel estilo Stream Deck para o vMix**. Tem 
   com as imagens e cores que o Companion desenha. Tocou na tecla, o Companion faz o que você programou nela.
 - **Modo vMix direto:** o app acha o vMix na rede, lista os inputs e corta entre eles com um toque.
 
-Nos dois modos ele ainda mostra **Preview e PGM** (vídeo), o **áudio** e o status de **REC, EXTERNAL, FULLSCREEN**
-(e STREAM), quando o vMix deixa o app ler essas informações.
+Nos dois modos ele ainda mostra **Preview e PGM** (vídeo), deixa **ouvir o áudio do PGM** no celular (dá para desligar),
+mostra o medidor de áudio e o status de **REC, EXTERNAL, FULLSCREEN** (e STREAM), quando o vMix deixa o app ler essas
+informações.
 
 Feito pela TF Eventos. Mesmo esquema do TF Instante Live: o APK sai pronto pelo GitHub Actions.
 
@@ -17,16 +18,17 @@ Feito pela TF Eventos. Mesmo esquema do TF Instante Live: o APK sai pronto pelo 
 
 | Recurso | Como |
 |---|---|
-| 32 teclas do Companion | **Modo Companion** (⚙ → Controle): as teclas aparecem como no Companion e o toque (encostar e soltar) vai para ele. Em pé, as teclas ficam em **4 × 8** (cada linha do Companion vira uma coluna) para ficarem maiores; deitado é 8 × 4. |
+| 32 teclas do Companion | **Modo Companion** (⚙ → Controle): as teclas aparecem como no Companion e o toque (encostar e soltar) vai para ele. Em pé, as teclas ficam em **4 × 8** (cada linha do Companion vira uma coluna) para ficarem maiores; deitado é 8 × 4. **Preview e PGM ficam numa faixa em cima das teclas** (nunca do lado, para o dedo não atrapalhar). |
 | Achar o computador | Varre a rede Wi-Fi/cabo procurando o Companion (porta 16622) ou o vMix (porta 8099). Ou você digita o IP. Lembra do último e reconecta sozinho. |
 | Lista de inputs (modo vMix direto) | Vem do próprio vMix (nomes e ordem). Botões se ajustam ao tamanho da tela, com paginação se não couber. |
 | Corte rápido | **CORTE**: tocou no input, foi para o PGM (`CutDirect`). Dispara no instante em que o dedo encosta. |
 | Preview | **PREVIEW**: toque põe o input no Preview. Botões **CUT** e **AUTO** (fade) fazem a troca. |
 | Overlays | **OVERLAY**: escolhe o canal (1 a 4) e toca no input para ligar/desligar. **TIRAR** e **LIMPAR**. |
 | Preview e PGM na tela | Vídeo ao vivo por **OMT** (o app acha as saídas sozinho) ou por **SRT**, à sua escolha em ⚙ → Vídeo. Veja o aviso de atraso abaixo. |
+| Ouvir o PGM | O som do **PGM** toca no celular (**SRT e OMT**). Liga e desliga no botão de alto-falante (🔊 / 🔇, ao lado da ⚙) ou em ⚙ → Vídeo → **Ouvir o áudio do PGM**. Já vem ligado e a escolha fica salva. O Preview nunca toca som. |
 | Áudio | Medidor do Master e um medidor em cada botão de input. Aviso de MUDO. |
 | Status | Etiquetas acesas quando ligadas no vMix: **● REC**, **EXTERNAL**, **FULLSCREEN**, **STREAM** e **FTB**. |
-| Vertical e horizontal | O layout muda sozinho conforme a posição do aparelho (celular ou tablet). |
+| Vertical e horizontal | O layout muda sozinho conforme a posição do aparelho (celular ou tablet). Em **tela cheia** some o texto da barra de cima (IP e versão): ficam só a bolinha de conexão e os botões. |
 
 ## Atraso: o que é instantâneo e o que não é
 
@@ -37,6 +39,9 @@ Feito pela TF Eventos. Mesmo esquema do TF Instante Live: o APK sai pronto pelo 
   qualidade depende da rede (veja abaixo). Por isso a decisão de cortar nunca deve depender da imagem do app,
   e sim do que você vê na sua mesa/multiview.
 - O quadro do **PGM e do Preview mostra o nome do input** (vindo do tally, que é rápido) mesmo sem vídeo.
+- **O som do PGM no celular também chega atrasado:** no **OMT** costuma ficar em torno de **0,1 a 0,15 s**; no **SRT**, uns
+  **0,5 a 1 s** (o mesmo do vídeo, mais a fila de áudio do player). Por isso, **perto de microfones abertos** o som do
+  celular pode voltar para eles (eco ou microfonia): desligue o som no app (🔇) ou use fone de ouvido.
 
 ---
 
@@ -78,6 +83,7 @@ da lista "sem login".
 *Settings > Outputs*: na linha do **Output 1** (fonte **Output**/PGM) ligue o botão **OMT**; na linha do **Output 2**
 (fonte **Preview**) ligue também o **OMT**. O vMix passa a anunciar as saídas na rede (algo como
 `PC (vMix - Output 1)`) e o app as encontra sozinho. No app: ⚙ → **Vídeo** → **OMT**.
+O som sai junto pelo OMT; o app pede o áudio só da saída do PGM (a do Preview vai sem som).
 
 | Qualidade (⚙ → Vídeo) | O que chega | Peso na rede (1080p30, por quadro de vídeo) |
 |---|---|---|
@@ -103,7 +109,8 @@ use **Trocar PGM e Preview** nos Ajustes (ou digite as portas à mão).
 - **Latency**: **120** (mesmo valor do app; se o Wi-Fi do evento for ruim, use 250 nos dois)
 - **Quality** (engrenagem): **Video Codec H264**, **Video Bitrate** ~**1500** kbps,
   **Keyframe Frequency** **1** segundo, **Resolution** **640x360** ou **854x480** (só progressivo).
-  Áudio pode ficar baixo (o app não toca o som).
+  **Áudio:** deixe o áudio do vMix ligado no Output 1 (é o padrão) para poder ouvir o PGM no celular; o bitrate de áudio pode ser
+  baixo. No Output 2 (Preview) o app nunca toca o som.
 - **Use Hardware Encoder**: **desmarcado** nesses dois monitores. Placas GeForce têm limite de codificações ao
   mesmo tempo (conta junto com Stream e Record) e em 640x360 o processador dá conta de sobra.
 - **Alpha Channel**: **None**.
@@ -151,13 +158,19 @@ mandar para a Claudia corrigir. O fluxo compila em etapas separadas: (1) a **lit
    vez, se achar só um, conecta direto. Não achou? Digite o IP do computador e toque em **Conectar**. O Android 17 ou mais
    novo pode pedir permissão para acessar a rede local: **permita**.
 2. A tela principal (modo Companion):
-   - **Barra de cima:** bolinha de conexão, IP e versão do Companion (toque para trocar de computador), **⚙**.
-   - **PRV** (verde) e **PGM** (vermelho): o vídeo (versão completa) ou o nome do input.
+   - **Faixa de cima (deitado):** à esquerda, a bolinha de conexão com o IP e a versão do Companion (toque para trocar de
+     computador); no meio, **PRV** (verde) e **PGM** (vermelho); à direita, o **alto-falante** e a **⚙**. Em pé, a bolinha e
+     os botões ficam numa barra fina e o PRV e o PGM logo abaixo. O vídeo é da versão completa; na lite aparece o nome do input.
+   - **Som do PGM:** toca no celular. O alto-falante liga e desliga (🔊 com anel verde = tocando, 🔇 = mudo). O volume é o de
+     **mídia** do celular (as teclas de volume mexem nele). O Preview nunca toca som.
+   - **Tela cheia** (⚙ → *Tela cheia*): some o texto de cima (IP e versão); ficam só a bolinha (verde = conectado), o
+     alto-falante e a engrenagem.
    - **32 teclas:** exatamente as do Companion (imagem, cor, texto). Encostar manda "apertou", soltar manda "soltou".
      Em pé são 4 colunas × 8 linhas; deitado, 8 × 4. Em ⚙ → Controle dá para deixar 8 × 4 também em pé.
    - **REC / EXTERNAL / FULLSCREEN / STREAM e o áudio** só aparecem se o vMix deixar o app ler a API dele (veja a seção 1a).
 3. A tela principal (modo **vMix direto**):
-   - **Barra de cima:** bolinha de conexão, IP e versão do vMix, tempo do último corte, **⚙**.
+   - **Barra de cima:** bolinha de conexão, IP e versão do vMix (sem o texto em tela cheia), tempo do último corte,
+     alto-falante do PGM, **⚙**.
    - **Etiquetas de status** (**REC**, **EXTERNAL**, **FULLSCREEN**, **STREAM**) e o **medidor de áudio** do Master.
    - **CORTE / PREVIEW / OVERLAY:** o que o toque em um input faz. **CUT** e **AUTO** funcionam em qualquer modo.
    - **Grade de inputs:** borda **vermelha** = no PGM, **verde** = no Preview, **ciano com O1..O4** = em overlay.
@@ -165,7 +178,7 @@ mandar para a Claudia corrigir. O fluxo compila em etapas separadas: (1) a **lit
      **TIRAR** tira o canal escolhido; **LIMPAR** desliga todos.
 4. **Ajustes (⚙):** modo de controle (Companion ou vMix direto), IP e porta do Companion, grade 4 × 8 em pé, vibração,
    (modo direto: cortar ao encostar ou soltar, duração do AUTO, inputs de áudio, medidor em cada botão), intervalo de
-   leitura, usar sempre a rede Wi-Fi (e Wi-Fi em baixo atraso), tela cheia, **tipo de vídeo (OMT ou SRT)**, qualidade e
+   leitura, usar sempre a rede Wi-Fi (e Wi-Fi em baixo atraso), tela cheia, **ouvir o áudio do PGM**, **tipo de vídeo (OMT ou SRT)**, qualidade e
    portas do OMT, portas e atraso do SRT, e o **Diagnóstico** (copiar/compartilhar; inclui a conexão com o Companion,
    o **teste da API do vMix** e o que o OMT achou).
 5. **Perdeu o computador de vista?** Se ficar uns 7 s sem conexão, o app procura sozinho na rede e, se achar um único
@@ -187,6 +200,9 @@ mandar para a Claudia corrigir. O fluxo compila em etapas separadas: (1) a **lit
 | OMT: engasga ou fica pulando | Volte para **Prévia** ou **Baixa**. O app descarta quadros antigos de propósito (prefere pular a atrasar). O Diagnóstico mostra quadros recebidos, mostrados e o tempo de decodificação. |
 | O app fechou sozinho e voltou para SRT | O decodificador nativo do OMT pode ter travado: o app avisa e passa para SRT por segurança. Mande o Diagnóstico. |
 | Conecta e o vídeo fica em "sem sinal" | (SRT) Output 1 e Output 2 com **SRT Listener** nas portas 9000 e 9001 (iguais às dos Ajustes)? UDP liberado no firewall? Codec H264? Resolução progressiva? |
+| Sem som do PGM no celular | O alto-falante (ao lado da ⚙) está em 🔊? O volume de **mídia** do celular está alto? A versão **lite** não tem vídeo nem som. (SRT) o Output 1 do vMix está com áudio? (OMT) o Diagnóstico mostra "áudio recebido=… Hz"? Se não aparecer, o vMix não está mandando som por essa saída. O Preview nunca toca som. |
+| Som atrasado, com eco ou microfonia | É esperado: o som sai depois do ambiente (OMT ≈ 0,1 s, SRT ≈ 0,5 a 1 s). Perto de microfones abertos, desligue o som (🔇) ou use fone. |
+| O som estala ou falha | Rede com perda: o app prefere pular um pedaço a atrasar. No Diagnóstico veja a linha "áudio" (faltas, descartes). No SRT, aumente o **Latency**; no OMT, use **Prévia** para sobrar rede. |
 | Imagem picotando | Aumente **Latency** (250) no vMix e nos Ajustes, e baixe o bitrate para ~1000 kbps. |
 | Imagem atrasada demais | Reduza o **Latency** (60 a 120) e use **Keyframe Frequency** de 1 s. Em Wi-Fi ruim não dá para ser instantâneo. |
 | Corte não faz nada | Veja se a bolinha está verde. Se estiver amarela, o app está reconectando e **recusa** o toque de propósito, para não cortar atrasado depois. |
@@ -202,13 +218,15 @@ app/src/main/java/br/com/tfeventos/vmixcut/
           + Companion: cliente da Satellite API (SatelliteClient), posição das 32 teclas (CompanionLayout)
           + teste de diagnóstico da API do vMix (VmixApiProbe)
           + OMT: protocolo, receptor (OmtClient), sonda/varredura de portas e escolha PGM/Preview (OmtFinder)
+          + OMT áudio: leitura dos quadros FPA1 e conversão para estéreo (OmtAudio), fila e pré-buffer (OmtAudioPlayer)
   data/   ajustes salvos
   net/    redes locais e "usar sempre o Wi-Fi"
   ui/     telas em Jetpack Compose
   video/  fonte de vídeo (SRT ou OMT), trava de segurança do OMT, registro de estatísticas
 app/src/video/   versão completa: SRT (ExoPlayer/Media3 + srtdroid) e a "fachada" que escolhe SRT ou OMT
 app/src/lite/    versão sem vídeo
-app/src/omtOn/   com OMT: decodificador nativo (cpp/vmx_jni.cpp + libvmx), tela, player e busca NSD (_omt._tcp)
+app/src/omtOn/   com OMT: decodificador nativo (cpp/vmx_jni.cpp + libvmx), tela, player, saída de som (AudioTrackSink)
+                 e busca NSD (_omt._tcp)
 app/src/omtOff/  sem OMT (peças vazias para o resto compilar igual)
 tools/                    (no repositório só o build_native.sh é necessário; os scripts de teste abaixo ficam
                           com a Claudia, na máquina de desenvolvimento, e não precisam ser enviados)
@@ -216,9 +234,10 @@ tools/                    (no repositório só o build_native.sh é necessário;
   run_core_tests.sh       roda 200+ verificações do núcleo contra o vMix de mentira (e variações: sem saudação,
                           XML grande/lento, tamanho contado errado, enxurrada de eventos, API web de reserva,
                           vMix que derruba a conexão na hora, teste de diagnóstico da API),
-                          95 verificações do OMT contra um remetente OMT de mentira (dados picados, lixo,
-                          quedas, quadro lento, varredura de portas, escolha PGM/Preview)
-                          e 120+ do cliente do Companion contra um Companion de mentira (TESTS=sat)
+                          170+ verificações do OMT contra um remetente OMT de mentira (dados picados, lixo,
+                          quedas, quadro lento, varredura de portas, escolha PGM/Preview, áudio: formato,
+                          pedir/parar o som, reconexão, fila, falta de dados, troca de taxa)
+                          e 130 do cliente e da tela do Companion contra um Companion de mentira (TESTS=sat)
   run_native_test.sh      compila a ponte JNI do decodificador no computador (com um codec de mentira) e testa
                           de verdade o VmxDecoder.kt chamando o C++ (-Xcheck:jni)
   run_player_test.sh      ensaio de ponta a ponta do player OMT: remetente de mentira -> receptor -> player -> ponte
@@ -230,8 +249,8 @@ tools/                    (no repositório só o build_native.sh é necessário;
 ```
 
 - Os testes do núcleo precisam só de Java e do Gradle instalado: `tools/run_core_tests.sh`.
-  O resultado no último ajuste foi **202 verificações do núcleo, 95 do OMT, 122 do Companion, 27 da ponte JNI e
-  46 do player, todas sem falhas**, incluindo 60 cortes seguidos sem perder nenhum (mediana de ~1 ms no computador local), reconexão
+  O resultado no último ajuste (v2.2) foi **202 verificações do núcleo, 173 do OMT (vídeo e áudio), 130 do Companion
+  (inclui a faixa de vídeo em cima das teclas), 27 da ponte JNI e 65 do player, todas sem falhas**, incluindo 60 cortes seguidos sem perder nenhum (mediana de ~1 ms no computador local), reconexão
   automática e leitura do XML em pedacinhos.
 - O leitor de XML (`MiniXml`) é feito à mão de propósito: roda igual no Android e no PC e aceita as esquisitices
   que o vMix pode trazer. O vMix se apresenta sozinho (`VERSION OK ...`) ao conectar; a busca na rede e o
@@ -242,8 +261,15 @@ tools/                    (no repositório só o build_native.sh é necessário;
 - O cliente do Companion só foi testado contra um Companion **de mentira** (que segue a documentação da Satellite API);
   o teste com o Companion de verdade é o primeiro uso no evento. O Diagnóstico mostra a conversa (versão, teclas
   recebidas, PING/PONG, erros) para ajustar rápido se algo diferir.
-- O OMT recebe só **vídeo** (sem áudio) e fala só o codec **VMX1** do vMix. Cada quadro novo substitui o anterior
-  (nada fica na fila), então o atraso fica mínimo; se o decodificador não der conta, o app pula quadros em vez de atrasar.
+- O OMT recebe **vídeo** (só o codec **VMX1** do vMix) e, só do PGM, **áudio** (float de 32 bits, codec FPA1). Cada quadro
+  de vídeo novo substitui o anterior (nada fica na fila), então o atraso fica mínimo; se o decodificador não der conta, o app
+  pula quadros em vez de atrasar.
+- **Som do OMT:** os quadros vão para uma fila curta (pré-buffer de ~60 ms; se juntar mais de ~300 ms, corta para ~150 ms) e
+  de lá para um `AudioTrack` de baixa latência. Se faltar dado, toca silêncio e volta com um fade de 5 ms (sem estalo). Os
+  canais são tratados de forma conservadora (1º = esquerdo, 2º = direito; mono vira dois lados iguais). O som do **SRT** é
+  o do próprio ExoPlayer (a trilha de áudio liga e desliga sem reiniciar o vídeo). O app não pede foco de áudio (outros
+  apps continuam tocando) e o volume é o de mídia do celular. **O áudio do OMT ainda não foi testado com o vMix de verdade**,
+  só contra o remetente de mentira que segue o PROTOCOL.md; o Diagnóstico mostra a taxa, os canais e a fila para ajustar.
 - Se o app fechar de repente com o OMT ligado, na próxima vez ele volta sozinho para SRT e avisa (trava de segurança).
 - Versões: AGP 8.11.1, Kotlin 2.2.20, Gradle 8.14.3, Compose BOM 2025.09.00, Media3 1.8.0, srtdroid 1.9.3
   (as mesmas do app de exemplo do autor da biblioteca, que funciona).
@@ -252,7 +278,8 @@ tools/                    (no repositório só o build_native.sh é necessário;
 
 - **NDI** não está incluído: o SDK do NDI não tem versão livre para Android. O **OMT** (da mesma família de uso,
   gratuito e aberto) faz o papel dele.
-- Áudio do OMT no celular, tally das câmeras, escolher outra saída do vMix para mostrar.
+- Tally das câmeras, escolher outra saída do vMix para mostrar, controle de volume do PGM dentro do app (hoje é o volume
+  de mídia do celular).
 - Atalhos extras (replay, títulos, playlist), múltiplas páginas de botões, tally nas câmeras.
 
 ## Créditos e licenças

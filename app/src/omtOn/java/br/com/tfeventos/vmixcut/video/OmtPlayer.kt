@@ -2,9 +2,11 @@ package br.com.tfeventos.vmixcut.video
 
 import android.os.Handler
 import android.os.Looper
+import br.com.tfeventos.vmixcut.core.OmtAudioPlayer
 import br.com.tfeventos.vmixcut.core.OmtClient
 import br.com.tfeventos.vmixcut.core.OmtProtocol
 import br.com.tfeventos.vmixcut.core.OmtVideoFrame
+import br.com.tfeventos.vmixcut.core.PcmSink
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.Executors
@@ -16,10 +18,15 @@ import java.util.concurrent.Executors
  * Só trabalha enquanto a tela está visível: sem janela visível (app em segundo plano, tela apagada)
  * fecha a conexão e solta o decodificador; ao voltar, reconecta.
  * Ligar e desligar acontecem numa thread própria, na ordem, para a tela nunca esperar a rede.
+ *
+ * Som (só se [audio] for true, e dá para mudar com [setAudio]): pede o áudio ao vMix e toca pela saída de áudio do
+ * aparelho ([audioSinkFactory]). Desligado, o áudio nem é pedido (não gasta rede).
  */
 class OmtPlayer(
     private val view: OmtFrameSink,
     private val source: VideoSource.Omt,
+    audio: Boolean = false,
+    private val audioSinkFactory: () -> PcmSink = { AudioTrackSink() },
     private val onStatus: (String) -> Unit,
 ) {
     private val handler = Handler(Looper.getMainLooper())
@@ -37,6 +44,10 @@ class OmtPlayer(
     // ---- estado da thread "life" (liga/desliga)
     private var running = false
     private var guardHeld = false
+
+    // ---- som
+    @Volatile private var wantAudio = audio
+    @Volatile private var audioPlayer: OmtAudioPlayer? = null
 
     // ---- decodificação (thread do OmtClient); protegido por decodeLock
     private val decodeLock = Any()
@@ -84,6 +95,13 @@ class OmtPlayer(
         }
     }
 
+    /** Liga ou desliga o som deste quadro sem derrubar o vídeo. */
+    fun setAudio(on: Boolean) {
+        if (released || on == wantAudio) return
+        wantAudio = on
+        lifecycle.execute { applyAudio() }
+    }
+
     fun release() {
         if (released) return
         released = true
@@ -107,10 +125,38 @@ class OmtPlayer(
         OmtStatsRegistry.register(key) { statsLine() }
         active = true
         VideoLog.add("[${source.label}] OMT: ligando em ${source.host}:${source.port} (${OmtModes.name(source.quality)})")
+        if (wantAudio) startAudioPlayer()
         client.start(
             source.host, source.port,
             OmtModes.usesPreview(source.quality), OmtModes.wire(source.quality),
+            audioSink = { f -> audioPlayer?.push(f) },
+            audio = wantAudio,
         ) { f -> onFrame(f) }
+    }
+
+    /** (thread "life") o som foi ligado ou desligado com o vídeo rodando. */
+    private fun applyAudio() {
+        if (!running) return // o doStart() lê wantAudio quando começar
+        if (wantAudio) {
+            startAudioPlayer()
+            client.setAudio(true)
+        } else {
+            client.setAudio(false)
+            stopAudioPlayer()
+        }
+    }
+
+    private fun startAudioPlayer() {
+        if (audioPlayer != null) return
+        val ap = OmtAudioPlayer(source.label, audioSinkFactory) { VideoLog.add(it) }
+        ap.start()
+        audioPlayer = ap
+    }
+
+    private fun stopAudioPlayer() {
+        val ap = audioPlayer ?: return
+        audioPlayer = null
+        ap.stop()
     }
 
     private fun doStop() {
@@ -118,6 +164,7 @@ class OmtPlayer(
         running = false
         active = false
         client.stop()
+        stopAudioPlayer()
         synchronized(decodeLock) {
             try {
                 decoder?.close()
@@ -284,7 +331,8 @@ class OmtPlayer(
         val max = decodeNsMax / 1_000_000.0
         return client.statsLine() +
             " | mostrados=$shown decodifica ${"%.1f".format(avg)} ms (máx ${"%.1f".format(max)} ms) erros=$decodeErrors" +
-            if (lastError.isNotEmpty()) " último erro: $lastError" else ""
+            (if (lastError.isNotEmpty()) " último erro: $lastError" else "") +
+            (audioPlayer?.let { " | " + it.statsLine() } ?: "")
     }
 
     private companion object {

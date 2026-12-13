@@ -144,6 +144,13 @@ fun SettingsScreen(vm: MainViewModel) {
         } else {
             val omtOk = VideoSupport.omtAvailable()
             SettingSwitch("Mostrar vídeo", null, s.videoEnabled) { v -> vm.updateSettings { it.copy(videoEnabled = v) } }
+            SettingSwitch(
+                "Ouvir o áudio do PGM",
+                "Toca o som do PGM no aparelho (o volume é o do Android, pelas teclas de volume). O Preview nunca toca. " +
+                    "Também liga e desliga pelo ícone de alto-falante da tela principal. " +
+                    "Perto de microfones abertos, cuidado com microfonia.",
+                s.pgmAudio,
+            ) { v -> vm.updateSettings { it.copy(pgmAudio = v) } }
             Label("Tipo de vídeo")
             if (omtOk) {
                 ChoiceRow(
@@ -165,7 +172,7 @@ fun SettingsScreen(vm: MainViewModel) {
         }
 
         Spacer(Modifier.height(10.dp))
-        Label("TF vMix Cut 2.1 • TF Eventos")
+        Label("TF vMix Cut 2.2 • TF Eventos")
         if (VideoSupport.omtAvailable()) {
             Label("OMT: decodificador libvmx © 2025 Open Media Transport Contributors (licença MIT).")
         }

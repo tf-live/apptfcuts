@@ -38,7 +38,8 @@ class TsOnlyExtractorsFactory : ExtractorsFactory {
 
 /**
  * Toca um fluxo SRT (MPEG-TS, H.264/HEVC) em uma SurfaceView com o mínimo de atraso.
- * Sem áudio. Se a conexão cai, o vídeo trava ou o atraso começa a crescer, recomeça sozinho.
+ * O som é opcional ([audio] e [setAudio]); desligado, o áudio nem é decodificado.
+ * Se a conexão cai, o vídeo trava ou o atraso começa a crescer, recomeça sozinho.
  * Quando a tela some (app em segundo plano, tela apagada) solta o vídeo e a conexão SRT;
  * quando volta, reconecta.
  */
@@ -46,6 +47,7 @@ class TsOnlyExtractorsFactory : ExtractorsFactory {
 class SrtVideoPlayer(
     private val context: Context,
     private val url: String,
+    audio: Boolean = false,
     private val onStatus: (String) -> Unit,
 ) {
     private val handler = Handler(Looper.getMainLooper())
@@ -57,6 +59,10 @@ class SrtVideoPlayer(
     private var released = false
     private var failures = 0
     private var bufferingSinceMs = 0L
+
+    // Som ligado? (só a thread principal mexe). Se a saída de áudio do aparelho falhar, o vídeo segue sem som.
+    private var audioOn = audio
+    private var audioBroken = false
 
     private val surfaceCallback = object : SurfaceHolder.Callback {
         override fun surfaceCreated(holder: SurfaceHolder) {
@@ -91,6 +97,16 @@ class SrtVideoPlayer(
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            if (audioOn && (
+                    error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED ||
+                        error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED
+                    )
+            ) {
+                // O vídeo é mais importante que o som: se a saída de áudio do aparelho falhar, segue sem som
+                audioOn = false
+                audioBroken = true
+                VideoLog.add("SRT: a saída de áudio falhou (código ${error.errorCode}); seguindo só com o vídeo")
+            }
             onStatus("sem sinal")
             scheduleRestart()
         }
@@ -124,6 +140,20 @@ class SrtVideoPlayer(
         }
     }
 
+    /**
+     * Liga ou desliga o som sem reconectar o vídeo. Chamar na thread principal.
+     * Não pede o "foco de áudio": outros apps seguem tocando e o vídeo nunca é pausado por causa do som.
+     */
+    fun setAudio(on: Boolean) {
+        if (audioBroken || on == audioOn) return
+        audioOn = on
+        val p = player ?: return
+        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, !audioOn)
+            .build()
+        p.volume = if (audioOn) 1f else 0f
+    }
+
     /** Liga o player a [view]. O vídeo começa assim que a superfície existir. */
     fun attach(view: SurfaceView) {
         surface = view
@@ -144,9 +174,9 @@ class SrtVideoPlayer(
             .setLoadControl(loadControl)
             .build()
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
-            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, !audioOn)
             .build()
-        p.volume = 0f
+        p.volume = if (audioOn) 1f else 0f
         p.addListener(listener)
         p.setVideoSurfaceView(view)
 

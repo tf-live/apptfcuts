@@ -139,7 +139,7 @@ fun DiagnosticsScreen(vm: MainViewModel) {
 
     fun report(): String {
         val sb = StringBuilder()
-        sb.append("TF vMix Cut 2.1 - diagnóstico\n")
+        sb.append("TF vMix Cut 2.2 - diagnóstico\n")
         sb.append("Aparelho: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
             .append(" / Android ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n")
         sb.append("Modo: ").append(if (settings.companionMode) "Companion (32 botões)" else "vMix direto").append('\n')
