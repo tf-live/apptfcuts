@@ -205,6 +205,7 @@ private fun SwitcherScreen(vm: MainViewModel) {
                 keys = satKeys,
                 satConnected = satConnected,
                 tall = settings.companionTall,
+                videoSize = settings.videoSize,
                 satHint = satHint,
                 onPress = { k, d -> vm.satPress(k, d) },
                 onBuzz = buzz,
@@ -339,6 +340,7 @@ private fun CompanionScreen(
     keys: List<SatKey?>,
     satConnected: Boolean,
     tall: Boolean,
+    videoSize: Int,
     satHint: String,
     onPress: (Int, Boolean) -> Unit,
     onBuzz: () -> Unit,
@@ -347,30 +349,30 @@ private fun CompanionScreen(
 ) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
         if (landscape) {
-            val videoH = CompanionLayout.videoHeight(width.value, height.value, gap.value).dp
+            val videoH = CompanionLayout.videoHeight(width.value, height.value, gap.value, videoSize).dp
             val videoW = videoH * (16f / 9f)
+            // com os quadros bem grandes sobra pouco espaço na esquerda: aí fica só o ponto de conexão
+            val sideW = (width - videoW * 2 - gap * 3) / 2
+            val tagText = showText && sideW >= 128.dp
             Row(
                 Modifier.fillMaxWidth().height(videoH),
                 horizontalArrangement = Arrangement.spacedBy(gap),
                 verticalAlignment = Alignment.Top,
             ) {
                 Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    ConnectionTag(conn, showText, onConnect)
+                    ConnectionTag(conn, tagText, onConnect)
                     if (showVmixExtras) MasterMeters(meters, state.masterMuted, Modifier.fillMaxWidth().height(24.dp))
                 }
                 MonitorPane("PRV", TfColors.Prv, prvTitle, prvVideo, videoHint, Modifier.width(videoW).height(videoH))
                 MonitorPane("PGM", TfColors.Pgm, pgmTitle, pgmVideo, videoHint, Modifier.width(videoW).height(videoH), audio = audioOn)
                 Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         if (audioShown) AudioButton(audioOn, onToggleAudio, size = 44.dp)
                         Spacer(Modifier.weight(1f))
                         SquareButton("⚙", onSettings, size = 44.dp)
                     }
-                    if (showVmixExtras) StatusChips(state, compact = true)
+                    // as etiquetas (REC, EXTERNAL...) precisam de uns 150 dp; com os quadros enormes não cabem
+                    if (showVmixExtras && sideW >= 150.dp) StatusChips(state, compact = true)
                 }
             }
         } else {
@@ -427,7 +429,8 @@ private fun ConnectionTag(
         ConnState.IDLE -> "Desconectado"
         else -> "Reconectando em ${conn.host}…"
     }
-    val subtitle = if (conn.state == ConnState.CONNECTED) "Companion ${conn.version}".trimEnd() else ""
+    // só o número (5.1.1), sem o sufixo de compilação (+10000-stable-...), que é longo e não ajuda na tela
+    val subtitle = if (conn.state == ConnState.CONNECTED) "Companion ${conn.version.substringBefore('+')}".trimEnd() else ""
     Row(
         modifier
             .heightIn(min = 40.dp)

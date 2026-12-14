@@ -52,6 +52,8 @@ data class AppSettings(
     val companionPort: Int = 16622,
     /** Aparelho em pé: 4 colunas x 8 linhas (cada linha do Companion vira uma coluna). false = 8 x 4 pequeno. */
     val companionTall: Boolean = true,
+    /** Tamanho do Preview e do PGM com o aparelho deitado: 0 = automático, 1 = pequeno, 2 = médio, 3 = grande, 4 = enorme. */
+    val videoSize: Int = 0,
     /** Identificador deste aparelho no Companion; é gerado uma vez e fica guardado. */
     val satDeviceId: String = "",
 )
@@ -84,6 +86,7 @@ class SettingsStore(context: Context) {
         omtPrvPort = if (s.omtPrvPort in 1..65535) s.omtPrvPort else 0,
         companionHost = s.companionHost.trim(),
         companionPort = if (s.companionPort in 1..65535) s.companionPort else 16622,
+        videoSize = s.videoSize.coerceIn(0, 4),
     )
 
     /** "tfvc-" + 8 caracteres: único por instalação, só letras e números (vai no protocolo do Companion). */
@@ -123,6 +126,7 @@ class SettingsStore(context: Context) {
                 companionHost = prefs.getString("companionHost", d.companionHost) ?: d.companionHost,
                 companionPort = prefs.getInt("companionPort", d.companionPort),
                 companionTall = prefs.getBoolean("companionTall", d.companionTall),
+                videoSize = prefs.getInt("videoSize", d.videoSize),
                 satDeviceId = deviceId,
             ),
         )
@@ -154,6 +158,7 @@ class SettingsStore(context: Context) {
             .putString("companionHost", s.companionHost)
             .putInt("companionPort", s.companionPort)
             .putBoolean("companionTall", s.companionTall)
+            .putInt("videoSize", s.videoSize)
             .putString("satDeviceId", s.satDeviceId)
             .apply()
     }

@@ -139,6 +139,16 @@ fun SettingsScreen(vm: MainViewModel) {
         ) { v -> vm.updateSettings { it.copy(immersive = v) } }
 
         Section("Vídeo do Preview e do PGM")
+        if (s.companionMode) {
+            Label(
+                "Tamanho do Preview e do PGM com o aparelho deitado (as teclas ficam com o resto da tela). " +
+                    "Auto: médio no celular e grande no tablet.",
+            )
+            ChoiceRow(
+                listOf("Auto" to 0, "Pequeno" to 1, "Médio" to 2, "Grande" to 3, "Enorme" to 4),
+                s.videoSize,
+            ) { v -> vm.updateSettings { it.copy(videoSize = v) } }
+        }
         if (!VideoSupport.AVAILABLE) {
             Label("Esta versão (lite) não tem vídeo. Instale a versão completa para ver o Preview e o PGM.")
         } else {
@@ -172,7 +182,7 @@ fun SettingsScreen(vm: MainViewModel) {
         }
 
         Spacer(Modifier.height(10.dp))
-        Label("TF vMix Cut 2.2 • TF Eventos")
+        Label("TF vMix Cut 2.3 • TF Eventos")
         if (VideoSupport.omtAvailable()) {
             Label("OMT: decodificador libvmx © 2025 Open Media Transport Contributors (licença MIT).")
         }

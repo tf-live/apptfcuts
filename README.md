@@ -18,7 +18,7 @@ Feito pela TF Eventos. Mesmo esquema do TF Instante Live: o APK sai pronto pelo 
 
 | Recurso | Como |
 |---|---|
-| 32 teclas do Companion | **Modo Companion** (⚙ → Controle): as teclas aparecem como no Companion e o toque (encostar e soltar) vai para ele. Em pé, as teclas ficam em **4 × 8** (cada linha do Companion vira uma coluna) para ficarem maiores; deitado é 8 × 4. **Preview e PGM ficam numa faixa em cima das teclas** (nunca do lado, para o dedo não atrapalhar). |
+| 32 teclas do Companion | **Modo Companion** (⚙ → Controle): as teclas aparecem como no Companion e o toque (encostar e soltar) vai para ele. Em pé, as teclas ficam em **4 × 8** (cada linha do Companion vira uma coluna) para ficarem maiores; deitado é 8 × 4. **Preview e PGM ficam numa faixa em cima das teclas** (nunca do lado, para o dedo não atrapalhar); o tamanho dessa faixa você escolhe em ⚙ → Vídeo (**Auto, Pequeno, Médio, Grande, Enorme**; no tablet o Auto já vem grande). |
 | Achar o computador | Varre a rede Wi-Fi/cabo procurando o Companion (porta 16622) ou o vMix (porta 8099). Ou você digita o IP. Lembra do último e reconecta sozinho. |
 | Lista de inputs (modo vMix direto) | Vem do próprio vMix (nomes e ordem). Botões se ajustam ao tamanho da tela, com paginação se não couber. |
 | Corte rápido | **CORTE**: tocou no input, foi para o PGM (`CutDirect`). Dispara no instante em que o dedo encosta. |
@@ -161,6 +161,10 @@ mandar para a Claudia corrigir. O fluxo compila em etapas separadas: (1) a **lit
    - **Faixa de cima (deitado):** à esquerda, a bolinha de conexão com o IP e a versão do Companion (toque para trocar de
      computador); no meio, **PRV** (verde) e **PGM** (vermelho); à direita, o **alto-falante** e a **⚙**. Em pé, a bolinha e
      os botões ficam numa barra fina e o PRV e o PGM logo abaixo. O vídeo é da versão completa; na lite aparece o nome do input.
+   - **Tamanho do vídeo:** em ⚙ → Vídeo → *Tamanho do Preview e do PGM*. **Auto** usa Médio no celular e Grande no tablet.
+     Quanto maior o vídeo, menores ficam as teclas (o resto da tela é delas); com os quadros muito grandes some o texto do
+     lado esquerdo e fica só a bolinha de conexão (e as etiquetas REC/EXTERNAL somem do lado direito). A imagem também aparece mais "estourada": o OMT em **Prévia** é uma
+     miniatura e fica borrado quando ampliado; para nitidez use o **SRT** (854×480) ou o OMT em Baixa ou Média.
    - **Som do PGM:** toca no celular. O alto-falante liga e desliga (🔊 com anel verde = tocando, 🔇 = mudo). O volume é o de
      **mídia** do celular (as teclas de volume mexem nele). O Preview nunca toca som.
    - **Tela cheia** (⚙ → *Tela cheia*): some o texto de cima (IP e versão); ficam só a bolinha (verde = conectado), o
@@ -178,7 +182,7 @@ mandar para a Claudia corrigir. O fluxo compila em etapas separadas: (1) a **lit
      **TIRAR** tira o canal escolhido; **LIMPAR** desliga todos.
 4. **Ajustes (⚙):** modo de controle (Companion ou vMix direto), IP e porta do Companion, grade 4 × 8 em pé, vibração,
    (modo direto: cortar ao encostar ou soltar, duração do AUTO, inputs de áudio, medidor em cada botão), intervalo de
-   leitura, usar sempre a rede Wi-Fi (e Wi-Fi em baixo atraso), tela cheia, **ouvir o áudio do PGM**, **tipo de vídeo (OMT ou SRT)**, qualidade e
+   leitura, usar sempre a rede Wi-Fi (e Wi-Fi em baixo atraso), tela cheia, **tamanho do Preview e do PGM**, **ouvir o áudio do PGM**, **tipo de vídeo (OMT ou SRT)**, qualidade e
    portas do OMT, portas e atraso do SRT, e o **Diagnóstico** (copiar/compartilhar; inclui a conexão com o Companion,
    o **teste da API do vMix** e o que o OMT achou).
 5. **Perdeu o computador de vista?** Se ficar uns 7 s sem conexão, o app procura sozinho na rede e, se achar um único
@@ -200,6 +204,7 @@ mandar para a Claudia corrigir. O fluxo compila em etapas separadas: (1) a **lit
 | OMT: engasga ou fica pulando | Volte para **Prévia** ou **Baixa**. O app descarta quadros antigos de propósito (prefere pular a atrasar). O Diagnóstico mostra quadros recebidos, mostrados e o tempo de decodificação. |
 | O app fechou sozinho e voltou para SRT | O decodificador nativo do OMT pode ter travado: o app avisa e passa para SRT por segurança. Mande o Diagnóstico. |
 | Conecta e o vídeo fica em "sem sinal" | (SRT) Output 1 e Output 2 com **SRT Listener** nas portas 9000 e 9001 (iguais às dos Ajustes)? UDP liberado no firewall? Codec H264? Resolução progressiva? |
+| Preview e PGM pequenos ou grandes demais | ⚙ → Vídeo → **Tamanho do Preview e do PGM** (só vale com o aparelho deitado). Maior = teclas menores. |
 | Sem som do PGM no celular | O alto-falante (ao lado da ⚙) está em 🔊? O volume de **mídia** do celular está alto? A versão **lite** não tem vídeo nem som. (SRT) o Output 1 do vMix está com áudio? (OMT) o Diagnóstico mostra "áudio recebido=… Hz"? Se não aparecer, o vMix não está mandando som por essa saída. O Preview nunca toca som. |
 | Som atrasado, com eco ou microfonia | É esperado: o som sai depois do ambiente (OMT ≈ 0,1 s, SRT ≈ 0,5 a 1 s). Perto de microfones abertos, desligue o som (🔇) ou use fone. |
 | O som estala ou falha | Rede com perda: o app prefere pular um pedaço a atrasar. No Diagnóstico veja a linha "áudio" (faltas, descartes). No SRT, aumente o **Latency**; no OMT, use **Prévia** para sobrar rede. |
@@ -249,8 +254,9 @@ tools/                    (no repositório só o build_native.sh é necessário;
 ```
 
 - Os testes do núcleo precisam só de Java e do Gradle instalado: `tools/run_core_tests.sh`.
-  O resultado no último ajuste (v2.2) foi **202 verificações do núcleo, 173 do OMT (vídeo e áudio), 130 do Companion
-  (inclui a faixa de vídeo em cima das teclas), 27 da ponte JNI e 65 do player, todas sem falhas**, incluindo 60 cortes seguidos sem perder nenhum (mediana de ~1 ms no computador local), reconexão
+  O resultado no último ajuste (v2.3) foi **202 verificações do núcleo, 173 do OMT (vídeo e áudio), 139 do Companion
+  (inclui o tamanho da faixa de vídeo em celular e tablet), 27 da ponte JNI e 72 do player (inclui os ajustes salvos),
+  todas sem falhas**, incluindo 60 cortes seguidos sem perder nenhum (mediana de ~1 ms no computador local), reconexão
   automática e leitura do XML em pedacinhos.
 - O leitor de XML (`MiniXml`) é feito à mão de propósito: roda igual no Android e no PC e aceita as esquisitices
   que o vMix pode trazer. O vMix se apresenta sozinho (`VERSION OK ...`) ao conectar; a busca na rede e o
