@@ -40,8 +40,11 @@ class TsOnlyExtractorsFactory : ExtractorsFactory {
  * Toca um fluxo SRT (MPEG-TS, H.264/HEVC) em uma SurfaceView com o mínimo de atraso.
  * O som é opcional ([audio] e [setAudio]); desligado, o áudio nem é decodificado.
  * Se a conexão cai, o vídeo trava ou o atraso começa a crescer, recomeça sozinho.
- * Quando a tela some (app em segundo plano, tela apagada) solta o vídeo e a conexão SRT;
- * quando volta, reconecta.
+ *
+ * A tela ([SurfaceView]) pode trocar sem derrubar a conexão: [attach] liga uma tela nova e [detach] tira a velha.
+ * Ao girar o aparelho a tela é refeita; o vídeo continua conectado e só passa a desenhar na tela nova.
+ * Se ficar sem tela por mais de [SURFACE_LOST_MS] (app em segundo plano, tela apagada) solta o vídeo e a conexão
+ * SRT; quando a tela volta, reconecta.
  */
 @OptIn(UnstableApi::class)
 class SrtVideoPlayer(
@@ -67,16 +70,29 @@ class SrtVideoPlayer(
     private val surfaceCallback = object : SurfaceHolder.Callback {
         override fun surfaceCreated(holder: SurfaceHolder) {
             if (released) return
-            failures = 0
-            start()
+            handler.removeCallbacks(surfaceLostTask)
+            if (player == null) {
+                failures = 0
+                start()
+            }
+            // Com o vídeo já rodando (a tela foi refeita, o aparelho girou) quem põe a imagem na nova
+            // superfície é o próprio ExoPlayer: não precisa reconectar.
         }
 
         override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
 
         override fun surfaceDestroyed(holder: SurfaceHolder) {
-            // Sem tela não há o que mostrar: solta o decodificador e a conexão
-            stopPlayer()
+            // A superfície some por pouco tempo (girar, refazer a tela) ou por muito (app em segundo plano).
+            // Não derruba a conexão na hora: se ela não voltar logo, aí sim solta tudo.
+            if (released) return
+            handler.removeCallbacks(surfaceLostTask)
+            handler.postDelayed(surfaceLostTask, SURFACE_LOST_MS)
         }
+    }
+
+    /** Ficou tempo demais sem tela: solta o decodificador e a conexão. */
+    private val surfaceLostTask = Runnable {
+        if (!released) stopPlayer()
     }
 
     private val listener = object : Player.Listener {
@@ -154,17 +170,43 @@ class SrtVideoPlayer(
         p.volume = if (audioOn) 1f else 0f
     }
 
-    /** Liga o player a [view]. O vídeo começa assim que a superfície existir. */
+    /**
+     * Liga o player a [view]. Se o vídeo já está rodando (tela refeita), ele só passa a desenhar na tela nova, sem
+     * reconectar; senão começa assim que a superfície existir. Pode ser chamado de novo com outra tela.
+     */
     fun attach(view: SurfaceView) {
+        if (released || surface === view) return
+        surface?.holder?.removeCallback(surfaceCallback)
         surface = view
+        handler.removeCallbacks(surfaceLostTask)
         view.holder.addCallback(surfaceCallback)
-        if (view.holder.surface.isValid) start()
+        val p = player
+        if (p != null) {
+            p.setVideoSurfaceView(view)
+        } else if (view.holder.surface.isValid) {
+            failures = 0
+            start()
+        }
+    }
+
+    /**
+     * Tira [view] (a tela vai sumir). O vídeo continua conectado; se nenhuma tela nova aparecer em
+     * [SURFACE_LOST_MS], solta a conexão. Se [view] já não for a tela atual, não faz nada.
+     */
+    fun detach(view: SurfaceView) {
+        if (surface !== view) return
+        view.holder.removeCallback(surfaceCallback)
+        surface = null
+        player?.clearVideoSurfaceView(view)
+        handler.removeCallbacks(surfaceLostTask)
+        handler.postDelayed(surfaceLostTask, SURFACE_LOST_MS)
     }
 
     private fun start() {
         if (released) return
-        val view = surface ?: return
         stopPlayer()
+        // sem tela agora: o attach() (ou a superfície nova) recomeça quando uma aparecer
+        val view = surface ?: return
         onStatus(if (failures == 0) "conectando…" else "sem sinal")
 
         val loadControl = DefaultLoadControl.Builder()
@@ -223,8 +265,14 @@ class SrtVideoPlayer(
 
     fun release() {
         released = true
+        handler.removeCallbacks(surfaceLostTask)
         stopPlayer()
         surface?.holder?.removeCallback(surfaceCallback)
         surface = null
+    }
+
+    private companion object {
+        /** Quanto tempo o vídeo segue conectado sem nenhuma tela (girar o aparelho leva bem menos que isso). */
+        const val SURFACE_LOST_MS = 1500L
     }
 }

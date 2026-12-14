@@ -6,8 +6,10 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
@@ -39,6 +41,11 @@ fun VideoSurface(
     }
 }
 
+/**
+ * Vídeo SRT de [url]. O fluxo (conexão + decodificador) NÃO morre quando esta tela sai: se outra tela do mesmo
+ * endereço aparecer logo em seguida (o aparelho girou), ela continua do ponto onde estava, sem reconectar
+ * (veja [SrtStreams]). Se o endereço mudar, usa outro fluxo.
+ */
 @Composable
 private fun SrtSurface(
     url: String,
@@ -48,16 +55,20 @@ private fun SrtSurface(
 ) {
     val context = LocalContext.current
     val statusCallback by rememberUpdatedState(onStatus)
-    // key(url): se o endereço mudar, recria tudo (nova SurfaceView + novo player)
     key(url) {
-        val holder = remember { SrtVideoPlayer(context, url, audio) { statusCallback(it) } }
-        LaunchedEffect(audio) { holder.setAudio(audio) }
+        val view = remember { SurfaceView(context) }
+        val statusSink = remember { { text: String -> statusCallback(text) } }
+        var stream by remember { mutableStateOf<SrtStream?>(null) }
         DisposableEffect(Unit) {
-            onDispose { holder.release() }
+            val s = SrtStreams.acquire(context, url, audio)
+            stream = s
+            s.bind(view, statusSink)
+            onDispose {
+                s.unbind(view, statusSink)
+                SrtStreams.release(url)
+            }
         }
-        AndroidView(
-            modifier = modifier,
-            factory = { ctx -> SurfaceView(ctx).also { holder.attach(it) } },
-        )
+        LaunchedEffect(audio, stream) { stream?.setAudio(audio) }
+        AndroidView(modifier = modifier, factory = { view })
     }
 }

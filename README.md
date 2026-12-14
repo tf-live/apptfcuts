@@ -28,7 +28,7 @@ Feito pela TF Eventos. Mesmo esquema do TF Instante Live: o APK sai pronto pelo 
 | Ouvir o PGM | O som do **PGM** toca no celular (**SRT e OMT**). Liga e desliga no botão de alto-falante (🔊 / 🔇, ao lado da ⚙) ou em ⚙ → Vídeo → **Ouvir o áudio do PGM**. Já vem ligado e a escolha fica salva. O Preview nunca toca som. |
 | Áudio | Medidor do Master e um medidor em cada botão de input. Aviso de MUDO. |
 | Status | Etiquetas acesas quando ligadas no vMix: **● REC**, **EXTERNAL**, **FULLSCREEN**, **STREAM** e **FTB**. |
-| Vertical e horizontal | O layout muda sozinho conforme a posição do aparelho (celular ou tablet). Em **tela cheia** some o texto da barra de cima (IP e versão): ficam só a bolinha de conexão e os botões. |
+| Vertical e horizontal | O layout muda sozinho conforme a posição do aparelho (celular ou tablet). Em **tela cheia** some o texto da barra de cima (IP e versão): ficam só a bolinha de conexão e os botões. **Ao girar, o Preview e o PGM não reiniciam:** a conexão de vídeo (SRT ou OMT) continua aberta e só a imagem muda para o quadro novo, sem "sem sinal" e sem travar. |
 
 ## Atraso: o que é instantâneo e o que não é
 
@@ -208,6 +208,7 @@ mandar para a Claudia corrigir. O fluxo compila em etapas separadas: (1) a **lit
 | Sem som do PGM no celular | O alto-falante (ao lado da ⚙) está em 🔊? O volume de **mídia** do celular está alto? A versão **lite** não tem vídeo nem som. (SRT) o Output 1 do vMix está com áudio? (OMT) o Diagnóstico mostra "áudio recebido=… Hz"? Se não aparecer, o vMix não está mandando som por essa saída. O Preview nunca toca som. |
 | Som atrasado, com eco ou microfonia | É esperado: o som sai depois do ambiente (OMT ≈ 0,1 s, SRT ≈ 0,5 a 1 s). Perto de microfones abertos, desligue o som (🔇) ou use fone. |
 | O som estala ou falha | Rede com perda: o app prefere pular um pedaço a atrasar. No Diagnóstico veja a linha "áudio" (faltas, descartes). No SRT, aumente o **Latency**; no OMT, use **Prévia** para sobrar rede. |
+| Ao girar o aparelho o vídeo ainda cai ("sem sinal") | Deveria continuar (v2.4). Se cair, abra ⚙ → Diagnóstico e mande o texto: as linhas do vídeo dizem se o fluxo foi reaproveitado ("a tela foi refeita, o mesmo fluxo continua") ou encerrado ("sem tela há 2.0 s"). No SRT, se o vMix só aceitar uma conexão por vez, o reaproveitamento é justamente o que evita o "sem sinal". |
 | Imagem picotando | Aumente **Latency** (250) no vMix e nos Ajustes, e baixe o bitrate para ~1000 kbps. |
 | Imagem atrasada demais | Reduza o **Latency** (60 a 120) e use **Keyframe Frequency** de 1 s. Em Wi-Fi ruim não dá para ser instantâneo. |
 | Corte não faz nada | Veja se a bolinha está verde. Se estiver amarela, o app está reconectando e **recusa** o toque de propósito, para não cortar atrasado depois. |
@@ -224,14 +225,16 @@ app/src/main/java/br/com/tfeventos/vmixcut/
           + teste de diagnóstico da API do vMix (VmixApiProbe)
           + OMT: protocolo, receptor (OmtClient), sonda/varredura de portas e escolha PGM/Preview (OmtFinder)
           + OMT áudio: leitura dos quadros FPA1 e conversão para estéreo (OmtAudio), fila e pré-buffer (OmtAudioPlayer)
+          + fluxos de vídeo que sobrevivem ao giro da tela (StreamHub + Scheduler)
   data/   ajustes salvos
   net/    redes locais e "usar sempre o Wi-Fi"
   ui/     telas em Jetpack Compose
-  video/  fonte de vídeo (SRT ou OMT), trava de segurança do OMT, registro de estatísticas
-app/src/video/   versão completa: SRT (ExoPlayer/Media3 + srtdroid) e a "fachada" que escolhe SRT ou OMT
+  video/  fonte de vídeo (SRT ou OMT), trava de segurança do OMT, registro de estatísticas, HandlerScheduler
+app/src/video/   versão completa: SRT (ExoPlayer/Media3 + srtdroid), os fluxos SRT (SrtStream/SrtStreams)
+                 e a "fachada" que escolhe SRT ou OMT
 app/src/lite/    versão sem vídeo
-app/src/omtOn/   com OMT: decodificador nativo (cpp/vmx_jni.cpp + libvmx), tela, player, saída de som (AudioTrackSink)
-                 e busca NSD (_omt._tcp)
+app/src/omtOn/   com OMT: decodificador nativo (cpp/vmx_jni.cpp + libvmx), tela, player, saída de som (AudioTrackSink),
+                 os fluxos OMT (OmtStream/OmtStreams) e busca NSD (_omt._tcp)
 app/src/omtOff/  sem OMT (peças vazias para o resto compilar igual)
 tools/                    (no repositório só o build_native.sh é necessário; os scripts de teste abaixo ficam
                           com a Claudia, na máquina de desenvolvimento, e não precisam ser enviados)
@@ -247,16 +250,21 @@ tools/                    (no repositório só o build_native.sh é necessário;
                           de verdade o VmxDecoder.kt chamando o C++ (-Xcheck:jni)
   run_player_test.sh      ensaio de ponta a ponta do player OMT: remetente de mentira -> receptor -> player -> ponte
                           JNI -> "tela" que grava (pedidos na ordem certa, tamanhos, trocar resolução, lixo no
-                          meio, esconder/mostrar, trava de segurança, PGM e Preview juntos)
+                          meio, esconder/mostrar, trava de segurança, PGM e Preview juntos) e o GIRO DA TELA
+                          (a tela velha sai, a nova entra, a conexão não cai; segundo plano; fim de vida)
+  run_srt_test.sh         o mesmo ensaio do giro para o player SRT, com ExoPlayer, SurfaceView e relógio de mentira
+                          (tools/srttest): a tela troca com o vídeo conectado, some por muito tempo (solta a rede),
+                          erro e recomeço, som ligado ao girar, endereço com senha nunca vai para o registro
   build_native.sh         compila a libvmx + a ponte JNI para Android arm64 (usado no GitHub Actions)
   check_ui_compile.sh     compila as telas contra "moldes" das bibliotecas (pega import esquecido);
                           FLAVOR=lite|video|full
 ```
 
 - Os testes do núcleo precisam só de Java e do Gradle instalado: `tools/run_core_tests.sh`.
-  O resultado no último ajuste (v2.3) foi **202 verificações do núcleo, 173 do OMT (vídeo e áudio), 139 do Companion
-  (inclui o tamanho da faixa de vídeo em celular e tablet), 27 da ponte JNI e 72 do player (inclui os ajustes salvos),
-  todas sem falhas**, incluindo 60 cortes seguidos sem perder nenhum (mediana de ~1 ms no computador local), reconexão
+  O resultado no último ajuste (v2.4) foi **220 verificações do núcleo (inclui o reaproveitamento dos fluxos de vídeo),
+  173 do OMT (vídeo e áudio), 139 do Companion (inclui o tamanho da faixa de vídeo em celular e tablet), 27 da ponte JNI,
+  104 do player OMT (inclui o giro da tela e os ajustes salvos) e 59 do player SRT (giro, segundo plano, erro), todas
+  sem falhas**, incluindo 60 cortes seguidos sem perder nenhum (mediana de ~1 ms no computador local), reconexão
   automática e leitura do XML em pedacinhos.
 - O leitor de XML (`MiniXml`) é feito à mão de propósito: roda igual no Android e no PC e aceita as esquisitices
   que o vMix pode trazer. O vMix se apresenta sozinho (`VERSION OK ...`) ao conectar; a busca na rede e o
@@ -276,6 +284,15 @@ tools/                    (no repositório só o build_native.sh é necessário;
   o do próprio ExoPlayer (a trilha de áudio liga e desliga sem reiniciar o vídeo). O app não pede foco de áudio (outros
   apps continuam tocando) e o volume é o de mídia do celular. **O áudio do OMT ainda não foi testado com o vMix de verdade**,
   só contra o remetente de mentira que segue o PROTOCOL.md; o Diagnóstico mostra a taxa, os canais e a fila para ajustar.
+- **Girar o aparelho (v2.4):** ao girar, o Compose refaz os quadros do Preview e do PGM. Antes, isso desligava e religava
+  a conexão de vídeo de cada um (o vMix demora a largar a conexão velha, daí o "sem sinal", e o ExoPlayer/decodificador
+  eram criados de novo, travando a tela). Agora cada vídeo é um **fluxo** guardado à parte (`StreamHub`, por endereço): a
+  tela que sai "devolve" o fluxo e a que chega "pega" o mesmo, sem reconectar (SRT: o ExoPlayer só troca a SurfaceView;
+  OMT: os quadros passam por um repassador para a tela mais nova). O fluxo só é encerrado se ninguém voltar em 2 s; e o
+  vídeo só é solto se ficar sem tela visível por 1,5 s (app em segundo plano). Isso também deixa a tela mais leve ao girar
+  (nada de criar e destruir decodificador e conexão duas vezes). **O ExoPlayer e a tela de verdade só se confirmam no
+  aparelho**: se ainda aparecer "sem sinal" ao girar, mande o Diagnóstico (as linhas "a tela foi refeita, o mesmo fluxo
+  continua" mostram que o reaproveitamento funcionou).
 - Se o app fechar de repente com o OMT ligado, na próxima vez ele volta sozinho para SRT e avisa (trava de segurança).
 - Versões: AGP 8.11.1, Kotlin 2.2.20, Gradle 8.14.3, Compose BOM 2025.09.00, Media3 1.8.0, srtdroid 1.9.3
   (as mesmas do app de exemplo do autor da biblioteca, que funciona).

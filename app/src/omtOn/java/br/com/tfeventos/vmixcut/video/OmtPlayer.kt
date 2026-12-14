@@ -30,7 +30,8 @@ class OmtPlayer(
     private val onStatus: (String) -> Unit,
 ) {
     private val handler = Handler(Looper.getMainLooper())
-    private val key = "omt-${source.label}"
+    // uma chave por player: o fluxo velho, encerrado depois, não apaga a linha do novo no Diagnóstico
+    private val key = "omt-${source.label}-${nextId.incrementAndGet()}"
     private val client = OmtClient(source.label) { VideoLog.add(it) }
     private val lifecycle = Executors.newSingleThreadExecutor { r ->
         Thread(r, "omt-${source.label}-life").apply { isDaemon = true }
@@ -336,6 +337,8 @@ class OmtPlayer(
     }
 
     private companion object {
+        val nextId = java.util.concurrent.atomic.AtomicInteger(0)
+
         /** Linhas de folga no fim do buffer de saída. */
         const val SLACK_ROWS = 32
 

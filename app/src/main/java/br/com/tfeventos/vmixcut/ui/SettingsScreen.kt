@@ -182,7 +182,7 @@ fun SettingsScreen(vm: MainViewModel) {
         }
 
         Spacer(Modifier.height(10.dp))
-        Label("TF vMix Cut 2.3 • TF Eventos")
+        Label("TF vMix Cut 2.4 • TF Eventos")
         if (VideoSupport.omtAvailable()) {
             Label("OMT: decodificador libvmx © 2025 Open Media Transport Contributors (licença MIT).")
         }
