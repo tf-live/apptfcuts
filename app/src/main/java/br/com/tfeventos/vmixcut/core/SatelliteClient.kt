@@ -236,7 +236,7 @@ class SatelliteClient(
         const val KEYS_PER_ROW = 8
         const val KEY_ROWS = 4
         const val BITMAP_SIZE = 96
-        const val PRODUCT_NAME = "TF vMix Cut"
+        const val PRODUCT_NAME = "TF CuTs"
         private const val MAX_PRESS_AGE_NS = 1_500_000_000L
     }
 

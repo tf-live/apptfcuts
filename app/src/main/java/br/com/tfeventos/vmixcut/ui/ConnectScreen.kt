@@ -56,7 +56,7 @@ fun ConnectScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("TF vMix Cut", color = TfColors.Text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        Text("TF CuTs", color = TfColors.Text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
         Text(
             if (companion) "Os 32 botões do Companion e o vídeo do vMix no celular ou tablet, na mesma rede."
             else "Controle do vMix pelo celular ou tablet, na mesma rede.",

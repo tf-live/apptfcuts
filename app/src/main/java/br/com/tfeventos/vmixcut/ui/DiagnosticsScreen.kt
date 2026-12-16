@@ -139,7 +139,7 @@ fun DiagnosticsScreen(vm: MainViewModel) {
 
     fun report(): String {
         val sb = StringBuilder()
-        sb.append("TF vMix Cut 2.4 - diagnóstico\n")
+        sb.append("TF CuTs 2.5 - diagnóstico\n")
         sb.append("Aparelho: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
             .append(" / Android ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n")
         sb.append("Modo: ").append(if (settings.companionMode) "Companion (32 botões)" else "vMix direto").append('\n')
@@ -199,7 +199,7 @@ fun DiagnosticsScreen(vm: MainViewModel) {
                 onClick = {
                     note = try {
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        cm?.setPrimaryClip(ClipData.newPlainText("Diagnóstico TF vMix Cut", report()))
+                        cm?.setPrimaryClip(ClipData.newPlainText("Diagnóstico TF CuTs", report()))
                         if (cm != null) "Copiado. Cole na conversa." else "Não consegui acessar a área de transferência."
                     } catch (e: Exception) {
                         "Não consegui copiar: ${e.message}"
@@ -212,7 +212,7 @@ fun DiagnosticsScreen(vm: MainViewModel) {
                     note = try {
                         val send = Intent(Intent.ACTION_SEND)
                         send.type = "text/plain"
-                        send.putExtra(Intent.EXTRA_SUBJECT, "Diagnóstico TF vMix Cut")
+                        send.putExtra(Intent.EXTRA_SUBJECT, "Diagnóstico TF CuTs")
                         send.putExtra(Intent.EXTRA_TEXT, report())
                         context.startActivity(Intent.createChooser(send, "Enviar diagnóstico"))
                         ""

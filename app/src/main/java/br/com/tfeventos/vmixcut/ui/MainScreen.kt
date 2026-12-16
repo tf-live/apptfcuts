@@ -106,7 +106,7 @@ private fun SwitcherScreen(vm: MainViewModel) {
     val satHint = when (main.state) {
         ConnState.CONNECTED ->
             "Conectado ao Companion.\nEsperando as teclas…\nSe não aparecerem: no Companion, na aba Surfaces, " +
-                "confira se \"TF vMix Cut\" está numa página."
+                "confira se \"TF CuTs\" está numa página."
         else -> "Sem conexão com o Companion" + (if (main.message.isNotBlank()) "\n${main.message}" else "")
     }
     val connected = conn.state == ConnState.CONNECTED

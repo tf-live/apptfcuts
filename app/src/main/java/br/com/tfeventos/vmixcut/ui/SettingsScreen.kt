@@ -182,7 +182,7 @@ fun SettingsScreen(vm: MainViewModel) {
         }
 
         Spacer(Modifier.height(10.dp))
-        Label("TF vMix Cut 2.4 • TF Eventos")
+        Label("TF CuTs 2.5 • TF Eventos")
         if (VideoSupport.omtAvailable()) {
             Label("OMT: decodificador libvmx © 2025 Open Media Transport Contributors (licença MIT).")
         }
@@ -393,7 +393,7 @@ private fun CompanionSettings(vm: MainViewModel, s: AppSettings) {
     Label(
         "No Companion: confira a porta da Satellite API em Settings → Protocols → Satellite (padrão 16622) e deixe o " +
             "Companion escutando na rede (interface 0.0.0.0, não só 127.0.0.1). No Firewall do Windows, libere essa " +
-            "porta (TCP). Depois, na aba Surfaces, o aparelho aparece como \"TF vMix Cut\": escolha a página que ele " +
+            "porta (TCP). Depois, na aba Surfaces, o aparelho aparece como \"TF CuTs\": escolha a página que ele " +
             "deve mostrar.",
     )
 }

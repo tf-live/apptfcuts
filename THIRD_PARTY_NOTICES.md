@@ -1,6 +1,6 @@
 # Avisos de terceiros
 
-O **TF vMix Cut** usa os componentes abaixo. O aviso de licença de cada um segue as regras da própria licença.
+O **TF CuTs** usa os componentes abaixo. O aviso de licença de cada um segue as regras da própria licença.
 
 ## libvmx (decodificador de vídeo do OMT)
 

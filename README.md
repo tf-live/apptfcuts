@@ -1,4 +1,6 @@
-# TF vMix Cut
+# TF CuTs
+
+(antes chamado **TF vMix Cut**; desde a v2.5 o nome é **TF CuTs**.)
 
 App Android que funciona como um **painel estilo Stream Deck para o vMix**. Tem dois jeitos de controlar:
 
@@ -57,7 +59,7 @@ encosta e solta o dedo. Para isso o app se apresenta ao Companion como um painel
 4. **No app:** ⚙ → **Controle** → **Companion (32 botões)** (já vem assim). Se o Companion estiver **no mesmo computador do
    vMix**, não precisa digitar nada: o app usa o IP do vMix. Se estiver em outro computador, digite o IP dele em
    ⚙ → Controle → **IP do Companion**.
-5. **No Companion:** na aba **Surfaces** vai aparecer um painel chamado **"TF vMix Cut …"** (com o modelo do celular).
+5. **No Companion:** na aba **Surfaces** vai aparecer um painel chamado **"TF CuTs …"** (com o modelo do celular).
    Escolha a **página** que ele deve mostrar. As 32 teclas dessa página aparecem no app.
 
 Dica: monte no Companion uma página só para o celular, com os cortes (um botão por câmera/input), CUT, AUTO, overlays etc.
@@ -138,7 +140,8 @@ O app força o uso do Wi-Fi mesmo se ele não tiver internet.
    começam com ponto). O envio pelo navegador aceita no máximo 100 arquivos de cada vez.
 2. Ao enviar para o `main`, a ação **"Gerar APK"** compila sozinha (leva alguns minutos). Também dá para rodar
    à mão em *Actions > Gerar APK > Run workflow*.
-3. O APK aparece em **Releases** (`TF vMix Cut - build N`). Baixe pelo celular:
+3. O APK aparece em **Releases** (`TF vMix Cut - build N`; esse nome e o dos arquivos vêm do arquivo do GitHub Actions e
+   ainda são os antigos, só o app mudou de nome). Baixe pelo celular:
    - **`TF-vMix-Cut.apk`**: versão completa, com o vídeo do Preview e do PGM (**SRT e OMT**).
    - **`TF-vMix-Cut-lite.apk`**: versão sem vídeo (só controle), plano B se a completa não compilar.
    O texto da release diz quais motores de vídeo entraram nesse build.
@@ -193,7 +196,7 @@ mandar para a Claudia corrigir. O fluxo compila em etapas separadas: (1) a **lit
 | Sintoma | O que fazer |
 |---|---|
 | "Sem conexão com o Companion" | Companion aberto? Porta certa (padrão 16622, em *Settings → Protocols → Satellite* do Companion)? Companion escutando na rede (0.0.0.0) e Firewall do Windows liberando a **TCP 16622**? O IP é o do computador do Companion (⚙ → Controle → IP do Companion; vazio = o mesmo do vMix)? O Diagnóstico mostra o motivo exato. |
-| Conectou no Companion, mas as teclas não aparecem | Aba **Surfaces** do Companion: o painel **"TF vMix Cut …"** precisa estar numa **página** (escolha uma). Se mudou de celular, aparece outro painel. |
+| Conectou no Companion, mas as teclas não aparecem | Aba **Surfaces** do Companion: o painel **"TF CuTs …"** precisa estar numa **página** (escolha uma). Se mudou de celular, aparece outro painel. Depois de atualizar da v2.4 para a v2.5 é o mesmo painel com o nome novo; se sobrar um painel parado chamado **"TF vMix Cut …"**, pode apagá-lo. |
 | O vMix aceita a conexão e derruba na hora (Diagnóstico: "o vMix derruba a conexão sozinho") | É uma regra do vMix para este aparelho, não um defeito do app: desligue **"Restrict access to LAN only"** em *Settings > Web Controller* (veja a seção 1a; muito comum quando a rede é 172.167.x.x), confira senha e segurança reforçada. No modo Companion o controle funciona mesmo assim. |
 | "Nenhum vMix encontrado" | Mesma rede? Firewall do Windows liberando TCP 8099? A busca testa todos os endereços da rede (a barra mostra o andamento) e tenta de novo, com mais paciência, se nada responder. Digite o IP à mão se preciso. |
 | Conecta, mas "não consegui ler os inputs" | Toque no aviso vermelho (ou ⚙ → **Diagnóstico**) e use **Copiar** para mandar o registro. O app tenta ler pela TCP (porta 8099) e, se não vier, pela API web do vMix (porta 8088, Web Controller ligado). |
@@ -261,7 +264,7 @@ tools/                    (no repositório só o build_native.sh é necessário;
 ```
 
 - Os testes do núcleo precisam só de Java e do Gradle instalado: `tools/run_core_tests.sh`.
-  O resultado no último ajuste (v2.4) foi **220 verificações do núcleo (inclui o reaproveitamento dos fluxos de vídeo),
+  O resultado no último ajuste (v2.5) foi **220 verificações do núcleo (inclui o reaproveitamento dos fluxos de vídeo),
   173 do OMT (vídeo e áudio), 139 do Companion (inclui o tamanho da faixa de vídeo em celular e tablet), 27 da ponte JNI,
   104 do player OMT (inclui o giro da tela e os ajustes salvos) e 59 do player SRT (giro, segundo plano, erro), todas
   sem falhas**, incluindo 60 cortes seguidos sem perder nenhum (mediana de ~1 ms no computador local), reconexão
@@ -293,6 +296,9 @@ tools/                    (no repositório só o build_native.sh é necessário;
   (nada de criar e destruir decodificador e conexão duas vezes). **O ExoPlayer e a tela de verdade só se confirmam no
   aparelho**: se ainda aparecer "sem sinal" ao girar, mande o Diagnóstico (as linhas "a tela foi refeita, o mesmo fluxo
   continua" mostram que o reaproveitamento funcionou).
+- **Nome (v2.5):** o app passou de "TF vMix Cut" para **"TF CuTs"** (ícone, telas, Diagnóstico e nome do painel no Companion).
+  O pacote interno (`br.com.tfeventos.vmixcut`), os ajustes salvos, o ID do painel no Companion e a chave de assinatura
+  **não mudaram**, por isso a v2.5 instala por cima da v2.4 sem perder nada.
 - Se o app fechar de repente com o OMT ligado, na próxima vez ele volta sozinho para SRT e avisa (trava de segurança).
 - Versões: AGP 8.11.1, Kotlin 2.2.20, Gradle 8.14.3, Compose BOM 2025.09.00, Media3 1.8.0, srtdroid 1.9.3
   (as mesmas do app de exemplo do autor da biblioteca, que funciona).

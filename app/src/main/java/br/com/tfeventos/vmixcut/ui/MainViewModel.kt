@@ -263,7 +263,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val model = Build.MODEL ?: ""
-        sat.connect(h, s.companionPort, s.satDeviceId, if (model.isBlank()) "TF vMix Cut" else "TF vMix Cut $model")
+        sat.connect(h, s.companionPort, s.satDeviceId, if (model.isBlank()) "TF CuTs" else "TF CuTs $model")
     }
 
     /** Testa a API do vMix (porta 8099 e 8088) e guarda o que viu. Pode ser chamado pelo botão do Diagnóstico. */
