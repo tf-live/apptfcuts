@@ -299,6 +299,8 @@ tools/                    (no repositório só o build_native.sh é necessário;
 - **Nome (v2.5):** o app passou de "TF vMix Cut" para **"TF CuTs"** (ícone, telas, Diagnóstico e nome do painel no Companion).
   O pacote interno (`br.com.tfeventos.vmixcut`), os ajustes salvos, o ID do painel no Companion e a chave de assinatura
   **não mudaram**, por isso a v2.5 instala por cima da v2.4 sem perder nada.
+- **Ícone (v2.6):** o ícone ganhou o nome **"TF CuTs"** embaixo do desenho (Preview verde, PGM vermelho e a linha
+  do corte), no mesmo estilo do ícone do TF PTZ. Só o ícone mudou: a v2.6 instala por cima da v2.5 sem perder nada.
 - Se o app fechar de repente com o OMT ligado, na próxima vez ele volta sozinho para SRT e avisa (trava de segurança).
 - Versões: AGP 8.11.1, Kotlin 2.2.20, Gradle 8.14.3, Compose BOM 2025.09.00, Media3 1.8.0, srtdroid 1.9.3
   (as mesmas do app de exemplo do autor da biblioteca, que funciona).
